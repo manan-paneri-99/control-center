@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Source } from "@jarvis/core";
-import { getCursor, recordSync, type Via } from "@jarvis/store";
+import { getCursor, recordSync, setWatchExpiry, type Via } from "@jarvis/store";
+import type { Job } from "./scheduler";
 
 export function createSyncRunner(db: DatabaseSync, source: Source) {
   let running: Promise<number> | undefined;
@@ -25,5 +26,26 @@ export function createSyncRunner(db: DatabaseSync, source: Source) {
       running = undefined;
     });
     return running;
+  };
+}
+
+export function watchRenewalJob(
+  db: DatabaseSync,
+  source: Source,
+  options: { renewWhenLeftMs: number; everyMs: number; now?: () => number },
+): Job {
+  const now = options.now ?? Date.now;
+  return {
+    name: `${source.id}:renew-watch`,
+    everyMs: options.everyMs,
+    async run() {
+      const row = getCursor(db, source.id);
+      if (!row || !source.renewWatch) return;
+      if (row.watchExpiresAt && row.watchExpiresAt.getTime() - now() > options.renewWhenLeftMs) {
+        return;
+      }
+      const { expiresAt } = await source.renewWatch();
+      setWatchExpiry(db, source.id, expiresAt);
+    },
   };
 }

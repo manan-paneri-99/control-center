@@ -2,9 +2,15 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { MutableModels } from "@earendil-works/pi-ai";
-import type { MemoryLine } from "@jarvis/memory";
-import { type Static, Type } from "typebox";
-import { createAgent } from "./agent";
+import {
+  type MemoryLine,
+  TRIAGE_ACTIONS,
+  type TriageAction,
+  URGENCIES,
+  type Urgency,
+} from "@jarvis/core";
+import { Type } from "typebox";
+import { createAgent, type ModelRef } from "./agent";
 import { promptTraced } from "./tracing";
 
 const PROMPT = readFileSync(new URL("../prompts/triage.md", import.meta.url), "utf8");
@@ -13,13 +19,8 @@ export const TRIAGE_PROMPT_HASH = createHash("sha256").update(PROMPT).digest("he
 const ALERT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const DecisionParams = Type.Object({
-  urgency: Type.Union([Type.Literal("high"), Type.Literal("normal"), Type.Literal("low")]),
-  action: Type.Union([
-    Type.Literal("alert_now"),
-    Type.Literal("remind_at"),
-    Type.Literal("brief"),
-    Type.Literal("ignore"),
-  ]),
+  urgency: Type.Union(URGENCIES.map((u) => Type.Literal(u))),
+  action: Type.Union(TRIAGE_ACTIONS.map((a) => Type.Literal(a))),
   remind_at: Type.Optional(
     Type.String({ description: "ISO 8601 timestamp with offset. Required only for remind_at." }),
   ),
@@ -37,8 +38,8 @@ export interface TriageInput {
 }
 
 export interface TriageDecision {
-  urgency: Static<typeof DecisionParams>["urgency"];
-  action: Static<typeof DecisionParams>["action"];
+  urgency: Urgency;
+  action: TriageAction;
   remindAt?: Date;
   reason: string;
   memoryUsed: MemoryLine[];
@@ -49,11 +50,6 @@ export interface TriageResult {
   traceId: string;
   model: string;
   promptHash: string;
-}
-
-export interface ModelRef {
-  provider: string;
-  modelId: string;
 }
 
 export interface TriageOptions {
@@ -115,7 +111,7 @@ export async function triageEvent(
     },
   };
 
-  const agent = createAgent(models, model.provider, model.modelId, PROMPT, [recordDecision]);
+  const agent = createAgent(models, model, PROMPT, [recordDecision]);
   const message = [
     `Current time: ${now.toISOString()} (owner timezone: ${timeZone})`,
     `Source: ${input.source} (${input.kind}), received ${input.occurredAt.toISOString()}`,

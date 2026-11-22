@@ -1,1 +1,1 @@
-export { createTelegramChannel } from "./channel";
+export * from "./channel";

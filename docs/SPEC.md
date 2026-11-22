@@ -188,6 +188,10 @@ Each criterion is binary. "Verify" = the evidence the phase note must contain.
 
 - Real phone call via SIP: Plivo (Indian numbers, LiveKit guide), LiveKit region pinning to India.
   Agent code must stay unchanged.
+- TODO (connectors): registry-driven connectors, as in Sortment. Each connector is a data row
+  (id, kind, config/secret refs, schedule, enabled); a factory keyed by `kind` builds the `Source`.
+  Replaces the Gmail-specific wiring in `packages/worker/src/main.ts` and the flat env list in
+  `packages/core/src/config.ts`. Start simple, optimise later.
 - WhatsApp channel; memory strategies compared (files vs vector vs summaries); approved write
   actions (draft replies); worker on a VPS; more sources (Strava, Slack, ...).
 

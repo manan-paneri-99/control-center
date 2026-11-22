@@ -3,6 +3,24 @@ import type { SourceEvent } from "@jarvis/core";
 
 export type Via = "push" | "sync" | "poll";
 
+export interface StoredEvent {
+  id: number;
+  source: string;
+  kind: string;
+  occurredAt: Date;
+  payload: unknown;
+}
+
+export function toStoredEvent(row: Record<string, unknown>): StoredEvent {
+  return {
+    id: row.event_id as number,
+    source: row.source as string,
+    kind: row.kind as string,
+    occurredAt: new Date(row.occurred_at as string),
+    payload: JSON.parse(row.payload_json as string),
+  };
+}
+
 export interface CursorRow {
   cursor: string;
   watchExpiresAt: Date | undefined;
@@ -69,4 +87,15 @@ export function setWatchExpiry(db: DatabaseSync, source: string, expiresAt: Date
 export function lastEventReceivedAt(db: DatabaseSync, source: string): Date | undefined {
   const row = db.prepare("SELECT MAX(received_at) AS at FROM events WHERE source = ?").get(source);
   return row?.at ? new Date(row.at as string) : undefined;
+}
+
+export function recentEvents(db: DatabaseSync, limit: number): StoredEvent[] {
+  return db
+    .prepare(
+      `SELECT id AS event_id, source, kind, occurred_at, payload_json
+       FROM events ORDER BY id DESC LIMIT ?`,
+    )
+    .all(limit)
+    .map(toStoredEvent)
+    .reverse();
 }

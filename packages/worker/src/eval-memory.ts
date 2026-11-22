@@ -1,21 +1,15 @@
-import { fileURLToPath } from "node:url";
-import { createModels } from "@earendil-works/pi-ai";
-import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { startTracing, triageEvent } from "@jarvis/agents";
 import { loadConfig } from "@jarvis/core";
 import { loadMemory } from "@jarvis/memory";
 import { compareExperiment, openDb, recentEvents, recordExperiment } from "@jarvis/store";
-import { TRIAGE_MODEL } from "./models";
+import { createModelRegistry, DB_PATH, MEMORY_DIR, TRIAGE_MODEL } from "./runtime";
 
-const DB_PATH = fileURLToPath(new URL("../../../data/jarvis.db", import.meta.url));
-const MEMORY_DIR = fileURLToPath(new URL("../../../memory/", import.meta.url));
 const LIMIT = Number(process.argv[2] ?? 20);
 
 const config = loadConfig(process.env);
 const stopTracing = startTracing(config.langfuse);
 const db = openDb(DB_PATH);
-const models = createModels();
-models.setProvider(anthropicProvider());
+const models = createModelRegistry();
 
 const memory = loadMemory(MEMORY_DIR);
 const events = recentEvents(db, LIMIT);
@@ -54,20 +48,19 @@ for (const event of events) {
   }
 }
 
-const comparison = compareExperiment(db, runId);
 let changed = 0;
+const comparison = compareExperiment(db, runId);
 for (const row of comparison) {
-  const action = (variant: string) => row.results.find((r) => r.variant === variant)?.action;
-  const withMemory = action("with_memory");
-  const withoutMemory = action("without_memory");
-  const subject = String((row.payload as { subject?: string }).subject ?? "").slice(0, 40);
-  const diff = withMemory !== withoutMemory;
+  const result = (variant: string) => row.results.find((r) => r.variant === variant);
+  const withMemory = result("with_memory");
+  const withoutMemory = result("without_memory");
+  const diff = withMemory?.action !== withoutMemory?.action;
   if (diff) changed++;
-  const used =
-    row.results.find((r) => r.variant === "with_memory")?.memoryUsed.map((l) => l.id) ?? [];
+  const subject = String((row.payload as { subject?: string }).subject ?? "").slice(0, 40);
+  const used = withMemory?.memoryUsed.map((l) => l.id).join(",") ?? "";
   console.log(
-    `${diff ? "≠" : "="} #${row.eventId} ${subject.padEnd(40)} without=${withoutMemory} with=${withMemory}` +
-      ` live=${row.liveAction ?? "-"} feedback=${row.verdict ?? "-"} memory=[${used.join(",")}]`,
+    `${diff ? "≠" : "="} #${row.eventId} ${subject.padEnd(40)} without=${withoutMemory?.action} with=${withMemory?.action}` +
+      ` live=${row.liveAction ?? "-"} feedback=${row.verdict ?? "-"} memory=[${used}]`,
   );
 }
 console.log(

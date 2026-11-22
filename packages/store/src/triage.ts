@@ -1,22 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { MemoryLine, TriageAction, Urgency } from "@jarvis/core";
+import { type StoredEvent, toStoredEvent } from "./events";
 
-export type Urgency = "high" | "normal" | "low";
-export type TriageAction = "alert_now" | "remind_at" | "brief" | "ignore";
 export type Verdict = "up" | "down";
-
-export interface StoredEvent {
-  id: number;
-  source: string;
-  kind: string;
-  occurredAt: Date;
-  payload: unknown;
-}
-
-export interface UsedMemory {
-  id: string;
-  file: string;
-  text: string;
-}
 
 export interface NewDecision {
   eventId: number;
@@ -28,7 +14,7 @@ export interface NewDecision {
   remindAt?: Date;
   reason: string;
   traceId?: string;
-  memoryUsed: UsedMemory[];
+  memoryUsed: MemoryLine[];
   memoryVersion?: string;
 }
 
@@ -49,24 +35,12 @@ export interface TriageStats {
   down: number;
 }
 
-type Row = Record<string, unknown>;
-
-function toEvent(row: Row): StoredEvent {
-  return {
-    id: row.event_id as number,
-    source: row.source as string,
-    kind: row.kind as string,
-    occurredAt: new Date(row.occurred_at as string),
-    payload: JSON.parse(row.payload_json as string),
-  };
-}
-
-function toNotice(row: Row): Notice {
+function toNotice(row: Record<string, unknown>): Notice {
   return {
     decisionId: row.decision_id as number,
     urgency: row.urgency as Urgency,
     reason: row.reason as string,
-    event: toEvent(row),
+    event: toStoredEvent(row),
   };
 }
 
@@ -81,7 +55,7 @@ export function untriagedEvents(db: DatabaseSync, limit: number): StoredEvent[] 
        WHERE d.id IS NULL ORDER BY e.id LIMIT ?`,
     )
     .all(limit)
-    .map(toEvent);
+    .map(toStoredEvent);
 }
 
 export function recordDecision(db: DatabaseSync, decision: NewDecision, now = new Date()): number {

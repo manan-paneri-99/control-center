@@ -37,25 +37,22 @@ describe("heartbeat", () => {
   it("alerts after consecutive sync failures and reports recovery", async () => {
     const { heartbeat, sent } = setup();
 
-    await heartbeat.syncFailed("gmail", new Error("401"));
-    await heartbeat.syncFailed("gmail", new Error("401"));
+    await heartbeat.failed("gmail", new Error("401"));
+    await heartbeat.failed("gmail", new Error("401"));
     expect(sent).toEqual([]);
-    await heartbeat.syncFailed("gmail", new Error("401"));
-    await heartbeat.syncFailed("gmail", new Error("401"));
-    await heartbeat.syncSucceeded("gmail");
+    await heartbeat.failed("gmail", new Error("401"));
+    await heartbeat.failed("gmail", new Error("401"));
+    await heartbeat.succeeded("gmail");
 
-    expect(sent).toEqual([
-      "⚠️ gmail sync failed 3 times in a row: Error: 401",
-      "✅ gmail sync recovered",
-    ]);
+    expect(sent).toEqual(["⚠️ gmail failed 3 times in a row: Error: 401", "✅ gmail recovered"]);
   });
 
   it("does not count failures separated by a success", async () => {
     const { heartbeat, sent } = setup();
-    await heartbeat.syncFailed("gmail", "x");
-    await heartbeat.syncFailed("gmail", "x");
-    await heartbeat.syncSucceeded("gmail");
-    await heartbeat.syncFailed("gmail", "x");
+    await heartbeat.failed("gmail", "x");
+    await heartbeat.failed("gmail", "x");
+    await heartbeat.succeeded("gmail");
+    await heartbeat.failed("gmail", "x");
     expect(sent).toEqual([]);
   });
 

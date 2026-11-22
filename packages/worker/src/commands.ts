@@ -1,6 +1,5 @@
 import type { TracedResult } from "@jarvis/agents";
-import type { ReplyHandler } from "@jarvis/core";
-import type { MemoryLine } from "@jarvis/memory";
+import type { MemoryLine, ReplyHandler } from "@jarvis/core";
 import type { DecisionMemory, TriageStats } from "@jarvis/store";
 
 export interface CommandDeps {
@@ -10,7 +9,7 @@ export interface CommandDeps {
   why(decisionId: number): DecisionMemory | undefined;
 }
 
-export function formatWhy(decisionId: number, memory: DecisionMemory | undefined): string {
+function formatWhy(decisionId: number, memory: DecisionMemory | undefined): string {
   if (!memory) return `No decision #${decisionId}.`;
   const head = `#${memory.decisionId} ${memory.action} (${memory.urgency}): ${memory.reason}`;
   if (memory.memoryUsed.length === 0) return `${head}\n\nNo memory lines used.`;
@@ -18,7 +17,7 @@ export function formatWhy(decisionId: number, memory: DecisionMemory | undefined
   return `${head}\n\nMemory used:\n${lines.join("\n")}`;
 }
 
-export function formatTriageStats(stats: TriageStats): string {
+function formatTriageStats(stats: TriageStats): string {
   const { alert_now, remind_at, brief, ignore } = stats.byAction;
   const rated = stats.up + stats.down;
   const ratio = rated > 0 ? ` (${Math.round((100 * stats.up) / rated)}% 👍)` : "";

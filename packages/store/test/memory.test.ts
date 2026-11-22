@@ -1,13 +1,9 @@
+import type { MemoryLine } from "@jarvis/core";
 import { describe, expect, it } from "vitest";
 import { openDb } from "../src/db";
-import { recordSync } from "../src/events";
-import {
-  compareExperiment,
-  decisionMemory,
-  logMemoryOp,
-  recentEvents,
-  recordExperiment,
-} from "../src/memory";
+import { recentEvents, recordSync } from "../src/events";
+import { compareExperiment, recordExperiment } from "../src/experiments";
+import { decisionMemory, logMemoryOp } from "../src/memory";
 import { recordDecision, recordFeedback } from "../src/triage";
 
 function seed(n: number) {
@@ -27,9 +23,9 @@ function seed(n: number) {
   return db;
 }
 
-const used = [{ id: "abc123", file: "semantic", text: "Sumit is a close friend" }];
+const used: MemoryLine[] = [{ id: "abc123", file: "semantic", text: "Sumit is a close friend" }];
 
-describe("memory store", () => {
+describe("memory, experiments and recent events", () => {
   it("returns the memory lines a decision used, as they were at decision time", () => {
     const db = seed(1);
     const id = recordDecision(db, {

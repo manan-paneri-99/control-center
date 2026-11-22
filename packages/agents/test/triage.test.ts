@@ -5,7 +5,7 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import type { MemoryLine } from "@jarvis/memory";
+import type { MemoryLine } from "@jarvis/core";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
 import { afterAll, describe, expect, it } from "vitest";
 import { startTracing } from "../src/tracing";

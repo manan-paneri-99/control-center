@@ -16,7 +16,11 @@ describe("promptTraced", () => {
     models.setProvider(faux.provider);
     faux.setResponses([fauxAssistantMessage("pong")]);
     const model = faux.getModel();
-    const agent = createAgent(models, model.provider, model.id, "Reply with exactly: pong");
+    const agent = createAgent(
+      models,
+      { provider: model.provider, modelId: model.id },
+      "Reply with exactly: pong",
+    );
 
     const result = await promptTraced(agent, "smoke", "ping");
     await new Promise((r) => setTimeout(r, 50));
@@ -32,8 +36,8 @@ describe("promptTraced", () => {
   });
 
   it("rejects an unknown model", () => {
-    expect(() => createAgent(createModels(), "anthropic", "nope", "x")).toThrow(
-      "Unknown model anthropic/nope",
-    );
+    expect(() =>
+      createAgent(createModels(), { provider: "anthropic", modelId: "nope" }, "x"),
+    ).toThrow("Unknown model anthropic/nope");
   });
 });

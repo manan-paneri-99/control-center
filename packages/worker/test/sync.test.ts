@@ -1,7 +1,16 @@
 import type { Source, SourceEvent } from "@jarvis/core";
-import { getCursor, openDb } from "@jarvis/store";
+import { getCursor, openDb, recordSync } from "@jarvis/store";
 import { describe, expect, it } from "vitest";
-import { createSyncRunner } from "../src/sync";
+import { createScheduler } from "../src/scheduler";
+import { createSyncRunner, watchRenewalJob } from "../src/sync";
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+
+function clock(start: number) {
+  let t = start;
+  return { now: () => t, advance: (ms: number) => (t += ms) };
+}
 
 const event = (id: string): SourceEvent => ({
   sourceId: id,
@@ -74,5 +83,45 @@ describe("sync runner", () => {
     await Promise.all([first, second, third]);
 
     expect(calls).toBe(2);
+  });
+});
+
+describe("watch renewal job", () => {
+  function setup(start: number) {
+    const db = openDb(":memory:");
+    const c = clock(start);
+    const renewals: number[] = [];
+    const source: Source = {
+      id: "gmail",
+      sync: async () => ({ events: [], nextCursor: "1" }),
+      renewWatch: async () => {
+        renewals.push(c.now());
+        return { expiresAt: new Date(c.now() + 7 * DAY) };
+      },
+    };
+    const job = watchRenewalJob(db, source, {
+      renewWhenLeftMs: 6 * DAY,
+      everyMs: HOUR,
+      now: c.now,
+    });
+    const scheduler = createScheduler([job], { now: c.now, onError: () => {} });
+    return { db, c, renewals, scheduler };
+  }
+
+  it("waits for the first sync, then renews about daily so the watch never expires", async () => {
+    const { db, c, renewals, scheduler } = setup(0);
+
+    await scheduler.tick();
+    expect(renewals).toEqual([]);
+
+    recordSync(db, "gmail", [], "sync", "1");
+    for (let hour = 0; hour < 72; hour++) {
+      c.advance(HOUR);
+      await scheduler.tick();
+      const expires = getCursor(db, "gmail")?.watchExpiresAt?.getTime() ?? 0;
+      expect(expires).toBeGreaterThan(c.now());
+    }
+
+    expect(renewals).toEqual([HOUR, HOUR + DAY, HOUR + 2 * DAY]);
   });
 });

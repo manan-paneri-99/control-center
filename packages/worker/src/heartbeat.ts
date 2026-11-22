@@ -24,15 +24,15 @@ export function createHeartbeat(sources: string[], options: HeartbeatOptions) {
   }
 
   return {
-    async syncSucceeded(source: string) {
-      failures.set(source, 0);
-      await clear(`${source}:failing`, `✅ ${source} sync recovered`);
+    async succeeded(name: string) {
+      failures.set(name, 0);
+      await clear(`${name}:failing`, `✅ ${name} recovered`);
     },
-    async syncFailed(source: string, err: unknown) {
-      const count = (failures.get(source) ?? 0) + 1;
-      failures.set(source, count);
+    async failed(name: string, err: unknown) {
+      const count = (failures.get(name) ?? 0) + 1;
+      failures.set(name, count);
       if (count >= options.maxFailures) {
-        await raise(`${source}:failing`, `⚠️ ${source} sync failed ${count} times in a row: ${err}`);
+        await raise(`${name}:failing`, `⚠️ ${name} failed ${count} times in a row: ${err}`);
       }
     },
     async check(now: Date) {
