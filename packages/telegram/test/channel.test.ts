@@ -32,6 +32,24 @@ function textUpdate(text: string, chatId = 42): Update {
   };
 }
 
+function callbackUpdate(data: string, chatId: number): Update {
+  return {
+    update_id: 2,
+    callback_query: {
+      id: "cb1",
+      chat_instance: "ci",
+      data,
+      from: { id: chatId, is_bot: false, first_name: "me" },
+      message: {
+        message_id: 5,
+        date: 0,
+        chat: { id: chatId, type: "private", first_name: "me" },
+        text: "alert",
+      },
+    },
+  };
+}
+
 function setup() {
   const bot = new Bot("test-token", { botInfo });
   const calls: { method: string; payload: unknown }[] = [];
@@ -71,6 +89,82 @@ describe("telegram channel", () => {
 
     expect(seen).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("sends buttons as an inline keyboard", async () => {
+    const { calls, channel } = setup();
+    await channel.send("42", "alert", [
+      { label: "👍", action: "fb:1:up" },
+      { label: "👎", action: "fb:1:down" },
+    ]);
+    expect(calls).toEqual([
+      {
+        method: "sendMessage",
+        payload: expect.objectContaining({
+          chat_id: "42",
+          text: "alert",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "👍", callback_data: "fb:1:up" },
+                { text: "👎", callback_data: "fb:1:down" },
+              ],
+            ],
+          },
+        }),
+      },
+    ]);
+  });
+
+  it("passes owner button taps to the handler, answers them and updates the buttons", async () => {
+    const { bot, calls, channel } = setup();
+    const seen: unknown[] = [];
+    channel.onAction(async (event) => {
+      seen.push(event);
+      return { toast: "Saved", buttons: [{ label: "👍 ✓", action: "fb:1:up" }] };
+    });
+
+    await bot.handleUpdate(callbackUpdate("fb:1:up", 42));
+
+    expect(seen).toEqual([{ chatId: "42", action: "fb:1:up" }]);
+    expect(calls.map((c) => c.method)).toEqual(["answerCallbackQuery", "editMessageReplyMarkup"]);
+    expect(calls[0]?.payload).toEqual(expect.objectContaining({ text: "Saved" }));
+  });
+
+  it("treats tapping an already-chosen button as a no-op", async () => {
+    const bot = new Bot("test-token", { botInfo });
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "editMessageReplyMarkup") {
+        return {
+          ok: false,
+          error_code: 400,
+          description: "Bad Request: message is not modified",
+        } as never;
+      }
+      return { ok: true, result: true } as never;
+    });
+    const errors: unknown[] = [];
+    const channel = createTelegramChannel(bot, "42");
+    bot.catch((err) => void errors.push(err));
+    channel.onAction(async () => ({ buttons: [{ label: "👍 ✓", action: "fb:1:up" }] }));
+
+    await bot.handleUpdate(callbackUpdate("fb:1:up", 42));
+
+    expect(errors).toEqual([]);
+  });
+
+  it("ignores button taps from other chats", async () => {
+    const { bot, calls, channel } = setup();
+    const seen: unknown[] = [];
+    channel.onAction(async (event) => {
+      seen.push(event);
+      return undefined;
+    });
+
+    await bot.handleUpdate(callbackUpdate("fb:1:up", 7));
+
+    expect(seen).toEqual([]);
+    expect(calls.map((c) => c.method)).toEqual(["answerCallbackQuery"]);
   });
 
   it("sends nothing when the handler has no reply", async () => {

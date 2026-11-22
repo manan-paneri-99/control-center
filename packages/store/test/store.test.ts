@@ -14,7 +14,7 @@ describe("store", () => {
     const db = openDb(":memory:");
     expect(migrate(db)).toEqual([]);
     const versions = db.prepare("SELECT version FROM schema_migrations").all();
-    expect(versions.map((v) => v.version)).toEqual(["001_events.sql"]);
+    expect(versions.map((v) => v.version)).toEqual(["001_events.sql", "002_triage.sql"]);
   });
 
   it("deduplicates events by (source, source_id) across syncs", () => {

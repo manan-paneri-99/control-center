@@ -5,9 +5,27 @@ export interface IncomingMessage {
 
 export type ReplyHandler = (message: IncomingMessage) => Promise<string | undefined>;
 
+export interface Button {
+  label: string;
+  action: string;
+}
+
+export interface ActionEvent {
+  chatId: string;
+  action: string;
+}
+
+export interface ActionResult {
+  toast?: string;
+  buttons?: Button[];
+}
+
+export type ActionHandler = (event: ActionEvent) => Promise<ActionResult | undefined>;
+
 export interface Channel {
   onReply(handler: ReplyHandler): void;
-  send(chatId: string, text: string): Promise<void>;
+  onAction(handler: ActionHandler): void;
+  send(chatId: string, text: string, buttons?: Button[]): Promise<void>;
   start(): Promise<void>;
   stop(): Promise<void>;
 }

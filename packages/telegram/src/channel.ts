@@ -1,5 +1,11 @@
-import type { Channel } from "@jarvis/core";
-import type { Bot } from "grammy";
+import type { Button, Channel } from "@jarvis/core";
+import { type Bot, GrammyError, InlineKeyboard } from "grammy";
+
+function keyboard(buttons: Button[]): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const button of buttons) kb.text(button.label, button.action);
+  return kb;
+}
 
 export function createTelegramChannel(bot: Bot, ownerChatId: string): Channel {
   bot.catch((err) => {
@@ -17,8 +23,35 @@ export function createTelegramChannel(bot: Bot, ownerChatId: string): Channel {
         if (reply) await ctx.reply(reply);
       });
     },
-    async send(chatId, text) {
-      await bot.api.sendMessage(chatId, text);
+    onAction(handler) {
+      bot.on("callback_query:data", async (ctx) => {
+        const chatId = String(ctx.chat?.id);
+        if (chatId !== ownerChatId) {
+          console.warn(`ignored button tap from chat ${chatId}`);
+          await ctx.answerCallbackQuery();
+          return;
+        }
+        const result = await handler({ chatId, action: ctx.callbackQuery.data });
+        await ctx.answerCallbackQuery(result?.toast);
+        if (result?.buttons) {
+          await ctx
+            .editMessageReplyMarkup({ reply_markup: keyboard(result.buttons) })
+            .catch((err) => {
+              if (
+                !(err instanceof GrammyError && err.description.includes("message is not modified"))
+              ) {
+                throw err;
+              }
+            });
+        }
+      });
+    },
+    async send(chatId, text, buttons) {
+      await bot.api.sendMessage(
+        chatId,
+        text,
+        buttons ? { reply_markup: keyboard(buttons) } : undefined,
+      );
     },
     start() {
       return new Promise((resolve, reject) => {
