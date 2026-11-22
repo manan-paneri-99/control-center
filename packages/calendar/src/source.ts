@@ -15,23 +15,61 @@ const CALENDAR_ID = "primary";
 const DAY = 24 * 60 * 60 * 1000;
 const WATCH_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+async function listAll(events: CalendarEvents, params: calendar_v3.Params$Resource$Events$List) {
+  const items: calendar_v3.Schema$Event[] = [];
+  let pageToken: string | undefined;
+  let syncToken: string | undefined;
+  do {
+    const { data } = await events.list({ ...params, calendarId: CALENDAR_ID, pageToken });
+    items.push(...(data.items ?? []));
+    pageToken = data.nextPageToken ?? undefined;
+    syncToken = data.nextSyncToken ?? syncToken;
+  } while (pageToken);
+  return { items, syncToken };
+}
+
+export interface UpcomingMeeting {
+  summary: string;
+  start: string;
+  end: string;
+  myResponse: string | undefined;
+}
+
+export async function listUpcoming(
+  events: CalendarEvents,
+  from: Date,
+  to: Date,
+): Promise<UpcomingMeeting[]> {
+  const { items } = await listAll(events, {
+    singleEvents: true,
+    orderBy: "startTime",
+    timeMin: from.toISOString(),
+    timeMax: to.toISOString(),
+  });
+  return items
+    .filter((e) => e.status !== "cancelled")
+    .map((e) => ({
+      summary: e.summary ?? "(no title)",
+      start: e.start?.dateTime ?? e.start?.date ?? "",
+      end: e.end?.dateTime ?? e.end?.date ?? "",
+      myResponse: e.attendees?.find((a) => a.self)?.responseStatus ?? undefined,
+    }));
+}
+
 export function createCalendarSource(
   events: CalendarEvents,
   options: CalendarSourceOptions,
 ): Source {
   const now = options.now ?? (() => new Date());
+  const list = (params: calendar_v3.Params$Resource$Events$List) => listAll(events, params);
 
-  async function list(params: calendar_v3.Params$Resource$Events$List) {
-    const items: calendar_v3.Schema$Event[] = [];
-    let pageToken: string | undefined;
-    let syncToken: string | undefined;
-    do {
-      const { data } = await events.list({ ...params, calendarId: CALENDAR_ID, pageToken });
-      items.push(...(data.items ?? []));
-      pageToken = data.nextPageToken ?? undefined;
-      syncToken = data.nextSyncToken ?? syncToken;
-    } while (pageToken);
-    return { items, syncToken };
+  async function horizon() {
+    const { items } = await list({
+      singleEvents: true,
+      timeMin: new Date(now().getTime() - DAY).toISOString(),
+      timeMax: new Date(now().getTime() + options.horizonDays * DAY).toISOString(),
+    });
+    return items.map(toEvent);
   }
 
   function inHorizon(event: calendar_v3.Schema$Event): boolean {
@@ -50,18 +88,13 @@ export function createCalendarSource(
   return {
     id: "calendar",
     async sync(cursor) {
-      if (!cursor) return { events: [], nextCursor: await baseline() };
+      if (!cursor) return { events: await horizon(), nextCursor: await baseline() };
       try {
         const { items, syncToken } = await list({ syncToken: cursor, showDeleted: true });
         return { events: items.filter(inHorizon).map(toEvent), nextCursor: syncToken ?? cursor };
       } catch (err) {
         if ((err as { status?: number }).status !== 410) throw err;
-        const { items } = await list({
-          singleEvents: true,
-          timeMin: new Date(now().getTime() - DAY).toISOString(),
-          timeMax: new Date(now().getTime() + options.horizonDays * DAY).toISOString(),
-        });
-        return { events: items.map(toEvent), nextCursor: await baseline() };
+        return { events: await horizon(), nextCursor: await baseline() };
       }
     },
     async renewWatch() {

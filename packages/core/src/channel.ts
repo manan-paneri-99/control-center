@@ -7,7 +7,8 @@ export type ReplyHandler = (message: IncomingMessage) => Promise<string | undefi
 
 export interface Button {
   label: string;
-  action: string;
+  action?: string;
+  url?: string;
 }
 
 export interface ActionEvent {

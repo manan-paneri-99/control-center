@@ -20,6 +20,7 @@ export interface NewDecision {
 
 export interface Notice {
   decisionId: number;
+  action: TriageAction;
   urgency: Urgency;
   reason: string;
   event: StoredEvent;
@@ -38,13 +39,14 @@ export interface TriageStats {
 function toNotice(row: Record<string, unknown>): Notice {
   return {
     decisionId: row.decision_id as number,
+    action: row.action as TriageAction,
     urgency: row.urgency as Urgency,
     reason: row.reason as string,
     event: toStoredEvent(row),
   };
 }
 
-const NOTICE_COLUMNS = `d.id AS decision_id, d.urgency, d.reason,
+const NOTICE_COLUMNS = `d.id AS decision_id, d.action, d.urgency, d.reason,
   e.id AS event_id, e.source, e.kind, e.occurred_at, e.payload_json`;
 
 export function untriagedEvents(db: DatabaseSync, limit: number): StoredEvent[] {
@@ -172,4 +174,14 @@ export function triageStats(db: DatabaseSync, since: Date): TriageStats {
     .all(since.toISOString());
   const count = (v: Verdict) => (verdicts.find((row) => row.verdict === v)?.n as number) ?? 0;
   return { byAction, up: count("up"), down: count("down") };
+}
+
+export function recentNotices(db: DatabaseSync, since: Date): Notice[] {
+  return db
+    .prepare(
+      `SELECT ${NOTICE_COLUMNS} FROM triage_decisions d JOIN events e ON e.id = d.event_id
+       WHERE d.action != 'ignore' AND d.created_at >= ? ORDER BY d.id`,
+    )
+    .all(since.toISOString())
+    .map(toNotice);
 }

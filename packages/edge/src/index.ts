@@ -1,3 +1,5 @@
+import { CALL_PAGE } from "./call-page";
+
 export interface Env {
   CALENDAR_QUEUE: Queue;
   CALENDAR_CHANNEL_TOKEN: string;
@@ -5,7 +7,18 @@ export interface Env {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/google/calendar") {
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path === "/call") {
+      return new Response(CALL_PAGE, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "permissions-policy": "microphone=(self)",
+        },
+      });
+    }
+    if (request.method !== "POST" || path !== "/google/calendar") {
       return new Response("not found", { status: 404 });
     }
     if (request.headers.get("x-goog-channel-token") !== env.CALENDAR_CHANNEL_TOKEN) {

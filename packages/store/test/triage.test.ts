@@ -8,6 +8,7 @@ import {
   type NewDecision,
   pendingAlerts,
   pendingBriefItems,
+  recentNotices,
   recordDecision,
   recordFeedback,
   triageStats,
@@ -110,6 +111,24 @@ describe("triage store", () => {
     recordDecision(db, decision(eventIds[0] as number, { action: "brief" }));
     recordDecision(db, decision(eventIds[1] as number));
     expect(pendingBriefItems(db).map((n) => n.event.payload)).toEqual([{ subject: "a" }]);
+  });
+
+  it("lists recent non-ignored decisions with their action", () => {
+    const { db, eventIds } = setup(["a", "b", "c"]);
+    recordDecision(
+      db,
+      decision(eventIds[0] as number, { action: "brief" }),
+      new Date("2026-11-22T10:00:00Z"),
+    );
+    recordDecision(db, decision(eventIds[1] as number), new Date("2026-11-22T10:00:00Z"));
+    recordDecision(
+      db,
+      decision(eventIds[2] as number, { action: "alert_now" }),
+      new Date("2026-11-20T10:00:00Z"),
+    );
+    expect(
+      recentNotices(db, new Date("2026-11-21T10:00:00Z")).map((n) => [n.action, n.event.payload]),
+    ).toEqual([["brief", { subject: "a" }]]);
   });
 
   it("counts actions and the latest verdict per decision since a date", () => {

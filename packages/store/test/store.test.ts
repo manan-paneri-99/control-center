@@ -18,6 +18,7 @@ describe("store", () => {
       "001_events.sql",
       "002_triage.sql",
       "003_memory.sql",
+      "004_calls.sql",
     ]);
   });
 

@@ -7,6 +7,7 @@ export interface CommandDeps {
   triageStats(): TriageStats;
   remember(fact: string): MemoryLine;
   why(decisionId: number): DecisionMemory | undefined;
+  call(): Promise<void>;
 }
 
 function formatWhy(decisionId: number, memory: DecisionMemory | undefined): string {
@@ -32,6 +33,10 @@ export function createCommandHandler(deps: CommandDeps): ReplyHandler {
   return async ({ text }) => {
     if (text === "/ping") return "pong";
     if (text === "/triage stats") return formatTriageStats(deps.triageStats());
+    if (text === "/call") {
+      await deps.call();
+      return undefined;
+    }
     if (text.startsWith("/remember ")) {
       const line = deps.remember(text.slice("/remember ".length));
       return `Remembered [${line.id}] ${line.text}`;

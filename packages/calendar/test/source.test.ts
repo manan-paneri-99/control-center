@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CalendarEvents, createCalendarSource } from "../src/source";
+import { type CalendarEvents, createCalendarSource, listUpcoming } from "../src/source";
 
 const now = new Date("2026-11-22T10:00:00Z");
 
@@ -42,15 +42,17 @@ const options = {
 };
 
 describe("calendar source", () => {
-  it("first sync pages to the end for a sync token and emits nothing", async () => {
-    const { events, calls } = fakeEvents((p) =>
-      p.pageToken
-        ? { items: [event("b", "2026-11-23T10:00:00Z")], nextSyncToken: "sync-1" }
-        : { items: [event("a", "2026-11-23T10:00:00Z")], nextPageToken: "p2" },
-    );
+  it("first sync emits the upcoming horizon and pages to the end for a sync token", async () => {
+    const { events, calls } = fakeEvents((p) => {
+      if (p.singleEvents) return { items: [event("existing", "2026-11-22T15:00:00Z")] };
+      return p.pageToken
+        ? { items: [], nextSyncToken: "sync-1" }
+        : { items: [event("a", "2026-11-23T10:00:00Z")], nextPageToken: "p2" };
+    });
     const result = await createCalendarSource(events, options).sync(undefined);
-    expect(result).toEqual({ events: [], nextCursor: "sync-1" });
-    expect(calls.map((c) => c.pageToken)).toEqual([undefined, "p2"]);
+    expect(result.nextCursor).toBe("sync-1");
+    expect(result.events.map((e) => e.sourceId)).toEqual(["existing:2026-11-22T09:00:00Z"]);
+    expect(calls[0]).toMatchObject({ singleEvents: true, timeMin: "2026-11-21T10:00:00.000Z" });
   });
 
   it("emits changed events within the horizon, keyed by id and update time", async () => {
@@ -121,5 +123,28 @@ describe("calendar source", () => {
         organizer: "o@x",
       }),
     ).toEqual(["Event: Sync (cancelled)", "When: 2026-11-23T10:00:00Z", "Organizer: o@x"]);
+  });
+
+  it("lists upcoming meetings in time order with my response, skipping cancelled ones", async () => {
+    const { events, calls } = fakeEvents(() => ({
+      items: [
+        event("standup", "2026-11-22T10:30:00Z"),
+        event("gone", "2026-11-22T11:00:00Z", undefined, "cancelled"),
+      ],
+    }));
+    const meetings = await listUpcoming(events, now, new Date("2026-11-23T10:00:00Z"));
+    expect(calls[0]).toMatchObject({
+      singleEvents: true,
+      orderBy: "startTime",
+      timeMin: now.toISOString(),
+    });
+    expect(meetings).toEqual([
+      {
+        summary: "s-standup",
+        start: "2026-11-22T10:30:00Z",
+        end: "2026-11-22T10:30:00Z",
+        myResponse: "needsAction",
+      },
+    ]);
   });
 });

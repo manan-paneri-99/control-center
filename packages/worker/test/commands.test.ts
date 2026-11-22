@@ -6,6 +6,7 @@ const message = (text: string) => ({ chatId: "1", text });
 describe("command handler", () => {
   const asked: string[] = [];
   const remembered: string[] = [];
+  const calls: string[] = [];
   const handle = createCommandHandler({
     ask: async (question) => {
       asked.push(question);
@@ -20,6 +21,7 @@ describe("command handler", () => {
       remembered.push(fact);
       return { id: "abc123", file: "semantic", text: fact.trim() };
     },
+    call: async () => void calls.push("call"),
     why: (id) =>
       id === 6
         ? {
@@ -76,6 +78,11 @@ describe("command handler", () => {
       "#7 ignore (low): Promo.\n\nNo memory lines used.",
     );
     expect(await handle(message("/why 99"))).toBe("No decision #99.");
+  });
+
+  it("/call starts a call; the link arrives as its own message", async () => {
+    expect(await handle(message("/call"))).toBeUndefined();
+    expect(calls).toEqual(["call"]);
   });
 
   it("ignores other text", async () => {

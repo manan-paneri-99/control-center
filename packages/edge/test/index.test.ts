@@ -53,4 +53,15 @@ describe("edge worker", () => {
     expect((await worker.fetch(ping("secret", "/google/calendar", "GET"), env)).status).toBe(404);
     expect(sent).toEqual([]);
   });
+
+  it("serves the call page without caching or leaking the referrer", async () => {
+    const { env } = setup();
+    const response = await worker.fetch(new Request("https://edge.example/call"), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    const html = await response.text();
+    expect(html).toContain("livekit-client@2.23.0");
+    expect(html).toContain("history.replaceState");
+  });
 });

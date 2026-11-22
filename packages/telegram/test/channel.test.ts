@@ -116,6 +116,18 @@ describe("telegram channel", () => {
     ]);
   });
 
+  it("sends url buttons as links", async () => {
+    const { calls, channel } = setup();
+    await channel.send("42", "call", [{ label: "📞 Join", url: "https://edge.example/call#t" }]);
+    expect(calls[0]?.payload).toEqual(
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [[{ text: "📞 Join", url: "https://edge.example/call#t" }]],
+        },
+      }),
+    );
+  });
+
   it("passes owner button taps to the handler, answers them and updates the buttons", async () => {
     const { bot, calls, channel } = setup();
     const seen: unknown[] = [];

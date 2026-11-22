@@ -3,7 +3,10 @@ import { type Bot, GrammyError, InlineKeyboard } from "grammy";
 
 function keyboard(buttons: Button[]): InlineKeyboard {
   const kb = new InlineKeyboard();
-  for (const button of buttons) kb.text(button.label, button.action);
+  for (const button of buttons) {
+    if (button.url) kb.url(button.label, button.url);
+    else kb.text(button.label, button.action ?? button.label);
+  }
   return kb;
 }
 

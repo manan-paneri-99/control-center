@@ -1,26 +1,48 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { inspect } from "node:util";
-import { createAgent, promptTraced, startTracing, triageEvent } from "@jarvis/agents";
-import { type Button, loadConfig } from "@jarvis/core";
+import { calendar } from "@googleapis/calendar";
+import {
+  createAgent,
+  promptTraced,
+  startTracing,
+  triageEvent,
+  writeBriefing,
+} from "@jarvis/agents";
+import { listUpcoming } from "@jarvis/calendar";
+import { type Button, loadConfig, requireEnv } from "@jarvis/core";
 import { createGoogleClient, readRefreshToken } from "@jarvis/gmail";
 import { ensureMemoryFiles, loadMemory, remember } from "@jarvis/memory";
 import {
   decisionMemory,
   getCursor,
+  lastCompletedCall,
   lastEventReceivedAt,
   logMemoryOp,
   openDb,
+  recentNotices,
   triageStats,
   type Via,
 } from "@jarvis/store";
 import { createTelegramChannel } from "@jarvis/telegram";
 import { Bot } from "grammy";
+import { startCallApi } from "./call-api";
+import { createCallLink, createCalls } from "./calls";
 import { createCommandHandler } from "./commands";
 import { buildConnector, REGISTRY } from "./connectors";
 import { createHeartbeat } from "./heartbeat";
 import { deliverPending, handleFeedbackAction } from "./notify";
-import { ASK_MODEL, createModelRegistry, DB_PATH, MEMORY_DIR, TRIAGE_MODEL } from "./runtime";
+import {
+  ASK_MODEL,
+  BRIEFING_MODEL,
+  CALL_API_PORT,
+  CALL_SLOTS,
+  createModelRegistry,
+  DB_PATH,
+  MEMORY_DIR,
+  TIME_ZONE,
+  TRIAGE_MODEL,
+} from "./runtime";
 import { createScheduler, type Job } from "./scheduler";
 import { createSyncRunner, watchRenewalJob } from "./sync";
 import { createTriageJob } from "./triage";
@@ -57,6 +79,62 @@ const channel = createTelegramChannel(new Bot(config.telegramBotToken), config.t
 const send = (text: string, buttons?: Button[]) =>
   channel.send(config.telegramOwnerChatId, text, buttons);
 
+const googleAuth = createGoogleClient(config.google, readRefreshToken());
+const connectors = REGISTRY.map((row) =>
+  buildConnector(row, { env: process.env, googleAuth, googleProjectId: config.google.projectId }),
+);
+const sources = new Map(connectors.map((c) => [c.source.id, c.source]));
+const calendarEvents = calendar({ version: "v3", auth: googleAuth }).events;
+const describe = (source: string, payload: unknown) =>
+  sources.get(source)?.describe(payload) ?? [`(${source})`];
+
+const livekit = requireEnv(process.env, [
+  "LIVEKIT_URL",
+  "LIVEKIT_API_KEY",
+  "LIVEKIT_API_SECRET",
+  "CALL_PAGE_URL",
+]);
+const calls = createCalls({
+  db,
+  slots: [...CALL_SLOTS],
+  timeZone: TIME_ZONE,
+  brief: async (kind, now) => {
+    const previous = lastCompletedCall(db, new Date(now.getTime() - 16 * HOUR));
+    const { briefing } = await writeBriefing(models, BRIEFING_MODEL, {
+      kind,
+      now,
+      timeZone: TIME_ZONE,
+      memory: loadMemory(MEMORY_DIR).lines,
+      calendar: await listUpcoming(calendarEvents, now, new Date(now.getTime() + DAY)),
+      items: recentNotices(db, new Date(now.getTime() - DAY))
+        .filter((n) => n.event.source !== "calendar")
+        .map((n) => ({
+          action: n.action,
+          reason: n.reason,
+          details: describe(n.event.source, n.event.payload),
+        })),
+      previousCall: previous && {
+        kind: previous.kind,
+        transcript: previous.transcript
+          .map((l) => `${l.role === "user" ? "you" : "Jarvis"}: ${l.text}`)
+          .join("\n"),
+      },
+    });
+    return briefing;
+  },
+  link: (id) =>
+    createCallLink(
+      {
+        url: livekit.LIVEKIT_URL,
+        apiKey: livekit.LIVEKIT_API_KEY,
+        apiSecret: livekit.LIVEKIT_API_SECRET,
+        pageUrl: livekit.CALL_PAGE_URL,
+      },
+      id,
+    ),
+  send,
+});
+
 channel.onReply(
   createCommandHandler({
     ask: (question) =>
@@ -78,17 +156,12 @@ channel.onReply(
       return line;
     },
     why: (decisionId) => decisionMemory(db, decisionId),
+    call: () => calls.callNow(),
   }),
 );
-channel.onAction(async ({ action }) => handleFeedbackAction(db, action));
-
-const googleAuth = createGoogleClient(config.google, readRefreshToken());
-const connectors = REGISTRY.map((row) =>
-  buildConnector(row, { env: process.env, googleAuth, googleProjectId: config.google.projectId }),
+channel.onAction(
+  async ({ action }) => handleFeedbackAction(db, action) ?? (await calls.handleAction(action)),
 );
-const sources = new Map(connectors.map((c) => [c.source.id, c.source]));
-const describe = (source: string, payload: unknown) =>
-  sources.get(source)?.describe(payload) ?? [`(${source})`];
 
 const heartbeat = createHeartbeat(
   connectors.map((c) => ({ id: c.source.id, silenceMs: c.row.silenceMs })),
@@ -143,6 +216,7 @@ const syncs = connectors.map((connector) => {
 
 const jobs: Job[] = [
   { name: "triage", everyMs: MINUTE, run: runTriage },
+  { name: "calls", everyMs: MINUTE, run: () => tracked("calls", calls.tick) },
   { name: "heartbeat", everyMs: 5 * MINUTE, run: () => heartbeat.check(new Date()) },
 ];
 for (const { connector, run } of syncs) {
@@ -165,6 +239,7 @@ const scheduler = createScheduler(jobs, {
   onError: (job, err) => console.error(`job ${job} failed`, err),
 });
 
+const callApi = await startCallApi(db, CALL_API_PORT);
 await channel.start();
 for (const { connector, run } of syncs) {
   await run("sync").catch((err) =>
@@ -181,6 +256,7 @@ async function shutdown() {
   scheduler.stop();
   await Promise.all(stopListeners.map((stop) => stop()));
   await channel.stop();
+  await callApi.close();
   db.close();
   await stopTracing();
   process.exit(0);
