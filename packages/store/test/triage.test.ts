@@ -40,6 +40,7 @@ const decision = (eventId: number, extra: Partial<NewDecision> = {}): NewDecisio
   urgency: "normal",
   action: "ignore",
   reason: "noise",
+  memoryUsed: [],
   ...extra,
 });
 

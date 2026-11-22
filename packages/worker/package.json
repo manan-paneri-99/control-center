@@ -7,7 +7,8 @@
     "start": "tsx --disable-warning=ExperimentalWarning --env-file=../../.env src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "google:auth": "tsx --disable-warning=ExperimentalWarning --env-file=../../.env src/google-auth.ts"
+    "google:auth": "tsx --disable-warning=ExperimentalWarning --env-file=../../.env src/google-auth.ts",
+    "eval:memory": "tsx --disable-warning=ExperimentalWarning --env-file=../../.env src/eval-memory.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "^1.6.0",
@@ -16,6 +17,7 @@
     "@jarvis/agents": "workspace:*",
     "@jarvis/core": "workspace:*",
     "@jarvis/gmail": "workspace:*",
+    "@jarvis/memory": "workspace:*",
     "@jarvis/store": "workspace:*",
     "@jarvis/telegram": "workspace:*",
     "google-auth-library": "^11.3.4",

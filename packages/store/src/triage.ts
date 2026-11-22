@@ -12,6 +12,12 @@ export interface StoredEvent {
   payload: unknown;
 }
 
+export interface UsedMemory {
+  id: string;
+  file: string;
+  text: string;
+}
+
 export interface NewDecision {
   eventId: number;
   model: string;
@@ -22,6 +28,8 @@ export interface NewDecision {
   remindAt?: Date;
   reason: string;
   traceId?: string;
+  memoryUsed: UsedMemory[];
+  memoryVersion?: string;
 }
 
 export interface Notice {
@@ -82,8 +90,9 @@ export function recordDecision(db: DatabaseSync, decision: NewDecision, now = ne
     const result = db
       .prepare(
         `INSERT INTO triage_decisions
-         (event_id, model, harness, prompt_hash, urgency, action, remind_at, reason, trace_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (event_id, model, harness, prompt_hash, urgency, action, remind_at, reason, trace_id,
+          memory_used_json, memory_version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         decision.eventId,
@@ -95,6 +104,8 @@ export function recordDecision(db: DatabaseSync, decision: NewDecision, now = ne
         decision.remindAt?.toISOString() ?? null,
         decision.reason,
         decision.traceId ?? null,
+        JSON.stringify(decision.memoryUsed),
+        decision.memoryVersion ?? null,
         now.toISOString(),
       );
     const id = Number(result.lastInsertRowid);

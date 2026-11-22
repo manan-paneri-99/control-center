@@ -1,10 +1,21 @@
 import type { TracedResult } from "@jarvis/agents";
 import type { ReplyHandler } from "@jarvis/core";
-import type { TriageStats } from "@jarvis/store";
+import type { MemoryLine } from "@jarvis/memory";
+import type { DecisionMemory, TriageStats } from "@jarvis/store";
 
 export interface CommandDeps {
   ask(question: string): Promise<TracedResult>;
   triageStats(): TriageStats;
+  remember(fact: string): MemoryLine;
+  why(decisionId: number): DecisionMemory | undefined;
+}
+
+export function formatWhy(decisionId: number, memory: DecisionMemory | undefined): string {
+  if (!memory) return `No decision #${decisionId}.`;
+  const head = `#${memory.decisionId} ${memory.action} (${memory.urgency}): ${memory.reason}`;
+  if (memory.memoryUsed.length === 0) return `${head}\n\nNo memory lines used.`;
+  const lines = memory.memoryUsed.map((l) => `[${l.id}] (${l.file}) ${l.text}`);
+  return `${head}\n\nMemory used:\n${lines.join("\n")}`;
 }
 
 export function formatTriageStats(stats: TriageStats): string {
@@ -22,6 +33,15 @@ export function createCommandHandler(deps: CommandDeps): ReplyHandler {
   return async ({ text }) => {
     if (text === "/ping") return "pong";
     if (text === "/triage stats") return formatTriageStats(deps.triageStats());
+    if (text.startsWith("/remember ")) {
+      const line = deps.remember(text.slice("/remember ".length));
+      return `Remembered [${line.id}] ${line.text}`;
+    }
+    const why = /^\/why #?(\d+)$/.exec(text);
+    if (why) {
+      const id = Number(why[1]);
+      return formatWhy(id, deps.why(id));
+    }
     if (text.startsWith("/ask ")) {
       const result = await deps.ask(text.slice("/ask ".length).trim());
       return `${result.text}\n\ntrace: ${result.traceId}`;

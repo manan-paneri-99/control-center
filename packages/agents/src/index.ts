@@ -5,6 +5,7 @@ export {
   TRIAGE_PROMPT_HASH,
   type TriageDecision,
   type TriageInput,
+  type TriageOptions,
   type TriageResult,
   triageEvent,
 } from "./triage";

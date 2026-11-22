@@ -14,7 +14,8 @@
     "start": "pnpm --filter @jarvis/worker start",
     "google:auth": "pnpm --filter @jarvis/worker google:auth",
     "logs": "tail -n 50 -f logs/worker.log",
-    "db": "uvx datasette data/jarvis.db -o"
+    "db": "uvx datasette data/jarvis.db -o",
+    "eval:memory": "pnpm --filter @jarvis/worker eval:memory"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",

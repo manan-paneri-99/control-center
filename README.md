@@ -9,6 +9,7 @@ Personal chief-of-staff agent. Spec and decisions: `docs/SPEC.md`. Phase notes: 
 - `packages/agents` — pi agents + Langfuse tracing from pi events
 - `packages/store` — SQLite event store (`data/jarvis.db`), migrations in `packages/store/migrations`
 - `packages/gmail` — Gmail source (history sync, watch) and Google OAuth / Keychain helpers
+- `packages/memory` — memory files (`memory/semantic.md`, `memory/procedural.md`, gitignored)
 - `packages/worker` — the long-running process that wires everything together
 - `voice/` — thin Python voice worker (P5)
 - `ops/launchd/` — launchd job that keeps the worker running
@@ -43,7 +44,18 @@ cp .env.example .env   # fill in the values
 pnpm start             # foreground; Ctrl-C to stop
 ```
 
-In Telegram: `/ping` → `pong`; `/ask <question>` → answer + Langfuse trace id.
+In Telegram:
+
+- `/ping` → `pong`; `/ask <question>` → answer + Langfuse trace id
+- `/triage stats` → last 7 days of triage decisions and feedback
+- `/remember <fact>` → appends to `memory/semantic.md`
+- `/why <decision id>` → the memory lines that decision used (ids shown as `#n` on alerts)
+
+Memory: edit `memory/semantic.md` (facts about you) and `memory/procedural.md` (how you want things
+handled) directly; one item per line starting with `- `. Triage reads both on every run.
+
+Eval: `pnpm eval:memory [n]` re-triages the last n events (default 20) with and without memory and
+prints which decisions changed (stored in `triage_experiments`).
 
 ## Run under launchd (starts at login, restarts on crash)
 

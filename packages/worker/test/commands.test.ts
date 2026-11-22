@@ -5,6 +5,7 @@ const message = (text: string) => ({ chatId: "1", text });
 
 describe("command handler", () => {
   const asked: string[] = [];
+  const remembered: string[] = [];
   const handle = createCommandHandler({
     ask: async (question) => {
       asked.push(question);
@@ -15,6 +16,30 @@ describe("command handler", () => {
       up: 3,
       down: 1,
     }),
+    remember: (fact) => {
+      remembered.push(fact);
+      return { id: "abc123", file: "semantic", text: fact.trim() };
+    },
+    why: (id) =>
+      id === 6
+        ? {
+            decisionId: 6,
+            action: "alert_now",
+            urgency: "high",
+            reason: "Sumit asked for a call.",
+            memoryVersion: "v1",
+            memoryUsed: [{ id: "abc123", file: "semantic", text: "Sumit is a close friend" }],
+          }
+        : id === 7
+          ? {
+              decisionId: 7,
+              action: "ignore",
+              urgency: "low",
+              reason: "Promo.",
+              memoryVersion: "v1",
+              memoryUsed: [],
+            }
+          : undefined,
   });
 
   it("answers /ping with pong", async () => {
@@ -34,6 +59,23 @@ describe("command handler", () => {
         "Feedback: 👍 3 / 👎 1 (75% 👍)",
       ].join("\n"),
     );
+  });
+
+  it("/remember stores the fact and confirms with its id", async () => {
+    expect(await handle(message("/remember Sumit is a close friend"))).toBe(
+      "Remembered [abc123] Sumit is a close friend",
+    );
+    expect(remembered).toEqual(["Sumit is a close friend"]);
+  });
+
+  it("/why shows the memory lines a decision used", async () => {
+    expect(await handle(message("/why 6"))).toBe(
+      "#6 alert_now (high): Sumit asked for a call.\n\nMemory used:\n[abc123] (semantic) Sumit is a close friend",
+    );
+    expect(await handle(message("/why #7"))).toBe(
+      "#7 ignore (low): Promo.\n\nNo memory lines used.",
+    );
+    expect(await handle(message("/why 99"))).toBe("No decision #99.");
   });
 
   it("ignores other text", async () => {

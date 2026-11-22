@@ -8,6 +8,18 @@ export {
   type Via,
 } from "./events";
 export {
+  compareExperiment,
+  type DecisionMemory,
+  decisionMemory,
+  type ExperimentComparison,
+  type ExperimentResult,
+  type ExperimentRow,
+  logMemoryOp,
+  type MemoryOp,
+  recentEvents,
+  recordExperiment,
+} from "./memory";
+export {
   type DueReminder,
   dueReminders,
   markAlertSent,
@@ -23,6 +35,7 @@ export {
   type TriageStats,
   triageStats,
   type Urgency,
+  type UsedMemory,
   untriagedEvents,
   type Verdict,
 } from "./triage";

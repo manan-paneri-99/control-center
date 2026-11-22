@@ -2,6 +2,7 @@ node_modules/
 .env
 logs/
 data/
+memory/
 voice/.venv/
 __pycache__/
 .pytest_cache/

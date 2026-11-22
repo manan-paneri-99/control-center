@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { TriageInput, TriageResult } from "@jarvis/agents";
 import type { ActionResult, Button } from "@jarvis/core";
+import type { MemoryFile, MemoryLine, MemorySnapshot } from "@jarvis/memory";
 import {
+  logMemoryOp,
   markAlertSent,
   type Notice,
   pendingAlerts,
@@ -30,22 +32,28 @@ export function formatNotice(heading: string, notice: Notice): string {
     `Subject: ${payload.subject ?? "(no subject)"}`,
     "",
     notice.reason,
+    "",
+    `#${notice.decisionId}`,
   ].join("\n");
 }
 
 export function createTriageJob(deps: {
   db: DatabaseSync;
   harness: string;
-  triage(input: TriageInput): Promise<TriageResult>;
+  loadMemory(): MemorySnapshot;
+  triage(input: TriageInput, memory: MemoryLine[]): Promise<TriageResult>;
   notify: Notify;
 }) {
   let running: Promise<void> | undefined;
 
   async function run(): Promise<void> {
     const failures: unknown[] = [];
-    for (const event of untriagedEvents(deps.db, BATCH)) {
+    const events = untriagedEvents(deps.db, BATCH);
+    const memory = events.length > 0 ? deps.loadMemory() : undefined;
+    for (const event of events) {
       try {
-        const result = await deps.triage(event);
+        const snapshot = memory as MemorySnapshot;
+        const result = await deps.triage(event, snapshot.lines);
         recordDecision(deps.db, {
           eventId: event.id,
           model: result.model,
@@ -56,7 +64,21 @@ export function createTriageJob(deps: {
           remindAt: result.decision.remindAt,
           reason: result.decision.reason,
           traceId: result.traceId,
+          memoryUsed: result.decision.memoryUsed,
+          memoryVersion: snapshot.version,
         });
+        for (const file of ["semantic", "procedural"] satisfies MemoryFile[]) {
+          logMemoryOp(deps.db, {
+            op: "read",
+            file,
+            memoryVersion: snapshot.version,
+            excerpt: JSON.stringify(
+              result.decision.memoryUsed.filter((l) => l.file === file).map((l) => l.id),
+            ),
+            byComponent: "triage",
+            traceId: result.traceId,
+          });
+        }
       } catch (err) {
         failures.push(err);
       }

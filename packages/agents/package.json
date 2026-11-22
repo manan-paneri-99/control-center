@@ -12,6 +12,7 @@
     "@earendil-works/pi-agent-core": "^1.6.0",
     "@earendil-works/pi-ai": "^1.6.0",
     "@jarvis/core": "workspace:*",
+    "@jarvis/memory": "workspace:*",
     "@langfuse/otel": "^6.1.1",
     "@langfuse/tracing": "^6.1.1",
     "@opentelemetry/sdk-node": "^0.301.2",

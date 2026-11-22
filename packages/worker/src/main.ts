@@ -7,19 +7,28 @@ import { gmail } from "@googleapis/gmail";
 import { createAgent, promptTraced, startTracing, triageEvent } from "@jarvis/agents";
 import { type Button, loadConfig } from "@jarvis/core";
 import { createGmailSource, createGoogleClient, readRefreshToken } from "@jarvis/gmail";
-import { getCursor, lastEventReceivedAt, openDb, triageStats, type Via } from "@jarvis/store";
+import { ensureMemoryFiles, loadMemory, remember } from "@jarvis/memory";
+import {
+  decisionMemory,
+  getCursor,
+  lastEventReceivedAt,
+  logMemoryOp,
+  openDb,
+  triageStats,
+  type Via,
+} from "@jarvis/store";
 import { createTelegramChannel } from "@jarvis/telegram";
 import { Bot } from "grammy";
 import { createCommandHandler } from "./commands";
 import { createHeartbeat } from "./heartbeat";
+import { ASK_MODEL, TRIAGE_MODEL } from "./models";
 import { listenForPushes } from "./pubsub";
 import { createReminderJob } from "./reminders";
 import { createScheduler, watchRenewalJob } from "./scheduler";
 import { createSyncRunner } from "./sync";
 import { createTriageJob, handleFeedbackAction } from "./triage-job";
 
-const ASK_MODEL = "claude-haiku-5-5";
-const TRIAGE_MODEL = { provider: "anthropic", modelId: "claude-haiku-5-5" };
+const MEMORY_DIR = fileURLToPath(new URL("../../../memory/", import.meta.url));
 const DB_PATH = fileURLToPath(new URL("../../../data/jarvis.db", import.meta.url));
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -30,6 +39,7 @@ const stopTracing = startTracing(config.langfuse);
 
 mkdirSync(dirname(DB_PATH), { recursive: true });
 const db = openDb(DB_PATH);
+ensureMemoryFiles(MEMORY_DIR);
 
 const models = createModels();
 models.setProvider(anthropicProvider());
@@ -44,6 +54,18 @@ channel.onReply(
         question,
       ),
     triageStats: () => triageStats(db, new Date(Date.now() - 7 * DAY)),
+    remember: (fact) => {
+      const line = remember(MEMORY_DIR, fact);
+      logMemoryOp(db, {
+        op: "write",
+        file: line.file,
+        memoryVersion: loadMemory(MEMORY_DIR).version,
+        excerpt: `[${line.id}] ${line.text}`,
+        byComponent: "telegram:/remember",
+      });
+      return line;
+    },
+    why: (decisionId) => decisionMemory(db, decisionId),
   }),
 );
 channel.onAction(async ({ action }) => handleFeedbackAction(db, action));
@@ -70,7 +92,8 @@ const heartbeat = createHeartbeat([gmailSource.id], {
 const triageNow = createTriageJob({
   db,
   harness: "pi",
-  triage: (event) => triageEvent(models, TRIAGE_MODEL, event),
+  loadMemory: () => loadMemory(MEMORY_DIR),
+  triage: (event, memory) => triageEvent(models, TRIAGE_MODEL, event, { memory }),
   notify: notifyOwner,
 });
 const sendDueReminders = createReminderJob({ db, notify: notifyOwner });
