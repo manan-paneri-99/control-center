@@ -11,7 +11,10 @@
     "test": "pnpm -r --if-present test",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "start": "pnpm --filter @jarvis/worker start"
+    "start": "pnpm --filter @jarvis/worker start",
+    "google:auth": "pnpm --filter @jarvis/worker google:auth",
+    "logs": "tail -n 50 -f logs/worker.log",
+    "db": "uvx datasette data/jarvis.db -o"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",

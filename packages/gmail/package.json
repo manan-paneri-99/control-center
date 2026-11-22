@@ -1,0 +1,16 @@
+{
+  "name": "@jarvis/gmail",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@googleapis/gmail": "^22.1.0",
+    "@jarvis/core": "workspace:*",
+    "google-auth-library": "^11.3.4"
+  }
+}

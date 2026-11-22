@@ -8,6 +8,11 @@ const full = {
   LANGFUSE_PUBLIC_KEY: "pk",
   LANGFUSE_SECRET_KEY: "sk",
   LANGFUSE_BASE_URL: "https://cloud.langfuse.com",
+  GOOGLE_CLIENT_ID: "cid",
+  GOOGLE_CLIENT_SECRET: "csecret",
+  GOOGLE_PROJECT_ID: "proj",
+  GMAIL_PUBSUB_TOPIC: "projects/proj/topics/gmail",
+  GMAIL_PUBSUB_SUBSCRIPTION: "gmail-worker",
 };
 
 describe("loadConfig", () => {
@@ -16,6 +21,13 @@ describe("loadConfig", () => {
       telegramBotToken: "t",
       telegramOwnerChatId: "42",
       langfuse: { publicKey: "pk", secretKey: "sk", baseUrl: "https://cloud.langfuse.com" },
+      google: {
+        clientId: "cid",
+        clientSecret: "csecret",
+        projectId: "proj",
+        gmailTopic: "projects/proj/topics/gmail",
+        gmailSubscription: "gmail-worker",
+      },
     });
   });
 

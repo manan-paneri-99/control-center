@@ -7,6 +7,8 @@ Personal chief-of-staff agent. Spec and decisions: `docs/SPEC.md`. Phase notes: 
 - `packages/core` — config, `Channel` interface
 - `packages/telegram` — Telegram channel (grammY, long polling)
 - `packages/agents` — pi agents + Langfuse tracing from pi events
+- `packages/store` — SQLite event store (`data/jarvis.db`), migrations in `packages/store/migrations`
+- `packages/gmail` — Gmail source (history sync, watch) and Google OAuth / Keychain helpers
 - `packages/worker` — the long-running process that wires everything together
 - `voice/` — thin Python voice worker (P5)
 - `ops/launchd/` — launchd job that keeps the worker running
@@ -20,6 +22,20 @@ pnpm install
 (cd voice && uv sync)
 cp .env.example .env   # fill in the values
 ```
+
+## Google setup (once)
+
+1. Create a Google Cloud project. Enable **Gmail API** and **Cloud Pub/Sub API**.
+2. OAuth consent screen: User type **External**, add yourself as a test user, then **Publish app**
+   (status "In production"). In testing status, refresh tokens expire after 7 days.
+3. Credentials → Create OAuth client ID → **Desktop app**. Put the client id/secret in `.env`.
+4. Pub/Sub → create topic (e.g. `gmail`). On the topic, grant
+   `gmail-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role.
+5. Create a **pull** subscription on that topic (e.g. `gmail-worker`), retention 7 days.
+6. Fill `GOOGLE_PROJECT_ID`, `GMAIL_PUBSUB_TOPIC` (`projects/<id>/topics/gmail`),
+   `GMAIL_PUBSUB_SUBSCRIPTION` (`gmail-worker`) in `.env`.
+7. `pnpm google:auth` — signs in (browser shows an "unverified app" warning; continue) and stores the
+   refresh token in the macOS Keychain under `jarvis-google-refresh-token`.
 
 ## Run
 
@@ -38,7 +54,12 @@ sed -e "s|__NODE__|$(which node)|" -e "s|__REPO__|$PWD|g" ops/launchd/com.jarvis
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jarvis.worker.plist
 ```
 
-Stop: `launchctl bootout gui/$(id -u)/com.jarvis.worker`. Logs: `logs/worker.log`.
+Stop: `launchctl bootout gui/$(id -u)/com.jarvis.worker`. Restart: `launchctl kickstart -k gui/$(id -u)/com.jarvis.worker`.
+
+## Look inside
+
+- `pnpm logs` — follow `logs/worker.log`
+- `pnpm db` — browse `data/jarvis.db` in Datasette (opens the browser; needs `uvx` on PATH)
 Re-run the `sed` + `bootstrap` steps after moving the repo or changing Node versions.
 
 ## Checks

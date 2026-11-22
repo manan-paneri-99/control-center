@@ -7,6 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>__NODE__</string>
+    <string>--disable-warning=ExperimentalWarning</string>
     <string>--env-file=__REPO__/.env</string>
     <string>--import</string>
     <string>tsx</string>
