@@ -1,0 +1,15 @@
+{
+  "name": "@jarvis/telegram",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jarvis/core": "workspace:*",
+    "grammy": "^1.46.0"
+  }
+}

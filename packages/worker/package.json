@@ -1,0 +1,18 @@
+{
+  "name": "@jarvis/worker",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file=../../.env src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "^1.6.0",
+    "@jarvis/agents": "workspace:*",
+    "@jarvis/core": "workspace:*",
+    "@jarvis/telegram": "workspace:*",
+    "grammy": "^1.46.0"
+  }
+}
