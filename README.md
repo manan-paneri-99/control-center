@@ -9,8 +9,11 @@ Personal chief-of-staff agent. Spec and decisions: `docs/SPEC.md`. Phase notes: 
 - `packages/agents` — pi agents + Langfuse tracing from pi events
 - `packages/store` — SQLite event store (`data/jarvis.db`), migrations in `packages/store/migrations`
 - `packages/gmail` — Gmail source (history sync, watch) and Google OAuth / Keychain helpers
+- `packages/calendar` — Google Calendar source (sync token, watch channel)
+- `packages/mcp` — generic MCP poll source + Keychain OAuth (used by the Wispr Flow connector)
+- `packages/edge` — Cloudflare Worker that receives Calendar pushes into a Queue
 - `packages/memory` — memory files (`memory/semantic.md`, `memory/procedural.md`, gitignored)
-- `packages/worker` — the long-running process that wires everything together
+- `packages/worker` — the long-running process; connectors are rows in `packages/worker/src/connectors.ts`
 - `voice/` — thin Python voice worker (P5)
 - `ops/launchd/` — launchd job that keeps the worker running
 
@@ -26,7 +29,7 @@ cp .env.example .env   # fill in the values
 
 ## Google setup (once)
 
-1. Create a Google Cloud project. Enable **Gmail API** and **Cloud Pub/Sub API**.
+1. Create a Google Cloud project. Enable **Gmail API**, **Google Calendar API** and **Cloud Pub/Sub API**.
 2. OAuth consent screen: User type **External**, add yourself as a test user, then **Publish app**
    (status "In production"). In testing status, refresh tokens expire after 7 days.
 3. Credentials → Create OAuth client ID → **Desktop app**. Put the client id/secret in `.env`.
@@ -37,6 +40,23 @@ cp .env.example .env   # fill in the values
    `GMAIL_PUBSUB_SUBSCRIPTION` (`gmail-worker`) in `.env`.
 7. `pnpm google:auth` — signs in (browser shows an "unverified app" warning; continue) and stores the
    refresh token in the macOS Keychain under `jarvis-google-refresh-token`.
+
+## Cloudflare edge (once)
+
+```sh
+cd packages/edge   # with CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID exported
+npx wrangler queues create jarvis-calendar --message-retention-period-secs 86400
+npx wrangler queues consumer http add jarvis-calendar
+npx wrangler deploy
+printf '%s' "$CALENDAR_CHANNEL_TOKEN" | npx wrangler secret put CALENDAR_CHANNEL_TOKEN
+```
+
+Put the Worker URL + `/google/calendar` in `CALENDAR_WEBHOOK_URL` and the queue id
+(`npx wrangler queues info jarvis-calendar`) in `CLOUDFLARE_QUEUE_ID`.
+
+## MCP connectors (once per connector)
+
+`pnpm mcp:auth wispr` — browser sign-in; credentials are stored in the Keychain as `jarvis-mcp-wispr`.
 
 ## Run
 
@@ -60,13 +80,11 @@ prints which decisions changed (stored in `triage_experiments`).
 ## Run under launchd (starts at login, restarts on crash)
 
 ```sh
-mkdir -p logs
-sed -e "s|__NODE__|$(which node)|" -e "s|__REPO__|$PWD|g" ops/launchd/com.jarvis.worker.plist \
-  > ~/Library/LaunchAgents/com.jarvis.worker.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jarvis.worker.plist
+ops/worker.sh install   # write the plist with this repo + node path, then start
+ops/worker.sh start | stop | restart | status | logs
 ```
 
-Stop: `launchctl bootout gui/$(id -u)/com.jarvis.worker`. Restart: `launchctl kickstart -k gui/$(id -u)/com.jarvis.worker`.
+Re-run `install` after moving the repo or changing Node versions.
 
 ## Look inside
 

@@ -8,8 +8,6 @@ const REQUIRED = [
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
   "GOOGLE_PROJECT_ID",
-  "GMAIL_PUBSUB_TOPIC",
-  "GMAIL_PUBSUB_SUBSCRIPTION",
 ] as const;
 
 export interface Config {
@@ -20,17 +18,25 @@ export interface Config {
     clientId: string;
     clientSecret: string;
     projectId: string;
-    gmailTopic: string;
-    gmailSubscription: string;
   };
 }
 
-export function loadConfig(env: Record<string, string | undefined>): Config {
-  const missing = REQUIRED.filter((name) => !env[name]);
+export type Env = Record<string, string | undefined>;
+
+export function requireEnv<const N extends string>(
+  env: Env,
+  names: readonly N[],
+): Record<N, string> {
+  const missing = names.filter((name) => !env[name]);
   if (missing.length > 0) {
     throw new Error(`Missing environment variables: ${missing.join(", ")}`);
   }
-  const get = (name: (typeof REQUIRED)[number]) => env[name] as string;
+  return Object.fromEntries(names.map((name) => [name, env[name]])) as Record<N, string>;
+}
+
+export function loadConfig(env: Env): Config {
+  const vars = requireEnv(env, REQUIRED);
+  const get = (name: (typeof REQUIRED)[number]) => vars[name];
   return {
     telegramBotToken: get("TELEGRAM_BOT_TOKEN"),
     telegramOwnerChatId: get("TELEGRAM_OWNER_CHAT_ID"),
@@ -43,8 +49,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       clientId: get("GOOGLE_CLIENT_ID"),
       clientSecret: get("GOOGLE_CLIENT_SECRET"),
       projectId: get("GOOGLE_PROJECT_ID"),
-      gmailTopic: get("GMAIL_PUBSUB_TOPIC"),
-      gmailSubscription: get("GMAIL_PUBSUB_SUBSCRIPTION"),
     },
   };
 }

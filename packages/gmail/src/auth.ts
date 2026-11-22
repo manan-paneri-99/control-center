@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { readSecret, saveSecret } from "@jarvis/core";
 import { OAuth2Client } from "google-auth-library";
 
-const KEYCHAIN_ACCOUNT = "jarvis";
 const KEYCHAIN_SERVICE = "jarvis-google-refresh-token";
 
 export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/calendar.readonly",
   "https://www.googleapis.com/auth/pubsub",
 ];
 
@@ -15,28 +15,13 @@ export interface GoogleClientConfig {
 }
 
 export function readRefreshToken(): string {
-  try {
-    return execFileSync(
-      "security",
-      ["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE, "-w"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    ).trim();
-  } catch {
-    throw new Error("No Google refresh token in Keychain. Run `pnpm google:auth` first.");
-  }
+  const token = readSecret(KEYCHAIN_SERVICE);
+  if (!token) throw new Error("No Google refresh token in Keychain. Run `pnpm google:auth` first.");
+  return token;
 }
 
 export function saveRefreshToken(token: string): void {
-  execFileSync("security", [
-    "add-generic-password",
-    "-U",
-    "-a",
-    KEYCHAIN_ACCOUNT,
-    "-s",
-    KEYCHAIN_SERVICE,
-    "-w",
-    token,
-  ]);
+  saveSecret(KEYCHAIN_SERVICE, token);
 }
 
 export function createGoogleClient(config: GoogleClientConfig, refreshToken: string): OAuth2Client {

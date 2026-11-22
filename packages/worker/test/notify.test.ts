@@ -4,6 +4,11 @@ import { deliverPending, handleFeedbackAction } from "../src/notify";
 import { createScheduler } from "../src/scheduler";
 import { seed, triageAll } from "./fixtures";
 
+const describeEmail = (_source: string, payload: unknown) => {
+  const email = payload as { from: string; subject: string };
+  return [`From: ${email.from}`, `Subject: ${email.subject}`];
+};
+
 function outbox() {
   const sent: { text: string; buttons: Button[] }[] = [];
   const send = async (text: string, buttons: Button[]) => void sent.push({ text, buttons });
@@ -16,8 +21,8 @@ describe("deliverPending", () => {
     await triageAll(db);
     const { sent, send } = outbox();
 
-    await deliverPending(db, send);
-    await deliverPending(db, send);
+    await deliverPending(db, send, describeEmail);
+    await deliverPending(db, send, describeEmail);
 
     expect(sent).toEqual([
       {
@@ -34,12 +39,16 @@ describe("deliverPending", () => {
     const db = seed(["urgent"]);
     await triageAll(db);
     await expect(
-      deliverPending(db, async () => {
-        throw new Error("telegram down");
-      }),
+      deliverPending(
+        db,
+        async () => {
+          throw new Error("telegram down");
+        },
+        describeEmail,
+      ),
     ).rejects.toThrow("telegram down");
     const { sent, send } = outbox();
-    await deliverPending(db, send);
+    await deliverPending(db, send, describeEmail);
     expect(sent).toHaveLength(1);
   });
 
@@ -49,7 +58,13 @@ describe("deliverPending", () => {
     let t = new Date("2026-11-23T08:59:00Z").getTime();
     const { sent, send } = outbox();
     const scheduler = createScheduler(
-      [{ name: "deliver", everyMs: 60_000, run: () => deliverPending(db, send, new Date(t)) }],
+      [
+        {
+          name: "deliver",
+          everyMs: 60_000,
+          run: () => deliverPending(db, send, describeEmail, new Date(t)),
+        },
+      ],
       { now: () => t, onError: () => {} },
     );
 

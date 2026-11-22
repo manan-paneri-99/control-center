@@ -100,6 +100,16 @@ describe("gmail source", () => {
     expect(result.events.map((e) => e.sourceId)).toEqual(["x"]);
   });
 
+  it("describes an email by sender and subject", () => {
+    const { users } = fakeUsers({ historyId: "1", messages: {} });
+    const source = createGmailSource(users, "topic");
+    expect(source.describe({ from: "a@b.c", subject: "Hi" })).toEqual([
+      "From: a@b.c",
+      "Subject: Hi",
+    ]);
+    expect(source.describe({})).toEqual(["From: ?", "Subject: (no subject)"]);
+  });
+
   it("renewWatch returns the watch expiry", async () => {
     const { users } = fakeUsers({ historyId: "1", messages: {} });
     const renewal = await createGmailSource(users, "topic").renewWatch?.();

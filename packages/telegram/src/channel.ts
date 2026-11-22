@@ -55,7 +55,19 @@ export function createTelegramChannel(bot: Bot, ownerChatId: string): Channel {
     },
     start() {
       return new Promise((resolve, reject) => {
-        bot.start({ onStart: () => resolve() }).catch(reject);
+        let started = false;
+        bot
+          .start({
+            onStart: () => {
+              started = true;
+              resolve();
+            },
+          })
+          .catch((err) => {
+            if (!started) return reject(err);
+            // Polling died after startup: rethrow so the process exits and launchd restarts it.
+            throw err;
+          });
       });
     },
     async stop() {

@@ -18,4 +18,5 @@ export interface Source {
   id: string;
   sync(cursor: string | undefined): Promise<SyncResult>;
   renewWatch?(): Promise<WatchRenewal>;
+  describe(payload: unknown): string[];
 }

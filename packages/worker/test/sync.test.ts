@@ -25,6 +25,7 @@ describe("sync runner", () => {
     const cursors: (string | undefined)[] = [];
     const source: Source = {
       id: "gmail",
+      describe: () => [],
       sync: async (cursor) => {
         cursors.push(cursor);
         return { events: [event(`m${cursors.length}`)], nextCursor: String(cursors.length) };
@@ -44,6 +45,7 @@ describe("sync runner", () => {
     const mailbox: string[] = [];
     const source: Source = {
       id: "gmail",
+      describe: () => [],
       sync: async (cursor) => ({
         events: mailbox.slice(Number(cursor ?? 0)).map(event),
         nextCursor: String(mailbox.length),
@@ -68,6 +70,7 @@ describe("sync runner", () => {
     let release: () => void = () => {};
     const source: Source = {
       id: "gmail",
+      describe: () => [],
       sync: async () => {
         calls++;
         if (calls === 1) await new Promise<void>((r) => (release = r));
@@ -93,6 +96,7 @@ describe("watch renewal job", () => {
     const renewals: number[] = [];
     const source: Source = {
       id: "gmail",
+      describe: () => [],
       sync: async () => ({ events: [], nextCursor: "1" }),
       renewWatch: async () => {
         renewals.push(c.now());

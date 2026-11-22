@@ -1,5 +1,9 @@
-export interface HeartbeatOptions {
+export interface HeartbeatSource {
+  id: string;
   silenceMs: number;
+}
+
+export interface HeartbeatOptions {
   maxFailures: number;
   watchWarnMs: number;
   startedAt: Date;
@@ -8,7 +12,7 @@ export interface HeartbeatOptions {
   notify(text: string): Promise<void>;
 }
 
-export function createHeartbeat(sources: string[], options: HeartbeatOptions) {
+export function createHeartbeat(sources: HeartbeatSource[], options: HeartbeatOptions) {
   const failures = new Map<string, number>();
   const active = new Set<string>();
 
@@ -36,10 +40,10 @@ export function createHeartbeat(sources: string[], options: HeartbeatOptions) {
       }
     },
     async check(now: Date) {
-      for (const source of sources) {
+      for (const { id: source, silenceMs } of sources) {
         const since = options.lastEventAt(source) ?? options.startedAt;
         const silentMs = now.getTime() - since.getTime();
-        if (silentMs > options.silenceMs) {
+        if (silentMs > silenceMs) {
           const hours = Math.floor(silentMs / 3_600_000);
           await raise(`${source}:silent`, `⚠️ no ${source} events for ${hours} h`);
         } else {

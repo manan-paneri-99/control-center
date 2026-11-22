@@ -11,6 +11,7 @@ import {
 } from "@jarvis/store";
 
 export type Send = (text: string, buttons: Button[]) => Promise<void>;
+export type Describe = (source: string, payload: unknown) => string[];
 
 function feedbackButtons(decisionId: number, chosen?: Verdict): Button[] {
   return [
@@ -19,31 +20,29 @@ function feedbackButtons(decisionId: number, chosen?: Verdict): Button[] {
   ];
 }
 
-function formatNotice(heading: string, notice: Notice): string {
-  const payload = notice.event.payload as { from?: string; subject?: string };
-  return [
-    heading,
-    `From: ${payload.from ?? "?"}`,
-    `Subject: ${payload.subject ?? "(no subject)"}`,
-    "",
-    notice.reason,
-    "",
-    `#${notice.decisionId}`,
-  ].join("\n");
-}
-
 export async function deliverPending(
   db: DatabaseSync,
   send: Send,
+  describe: Describe,
   now = new Date(),
 ): Promise<void> {
+  const format = (heading: string, notice: Notice) =>
+    [
+      heading,
+      ...describe(notice.event.source, notice.event.payload),
+      "",
+      notice.reason,
+      "",
+      `#${notice.decisionId}`,
+    ].join("\n");
+
   for (const alert of pendingAlerts(db)) {
     const heading = alert.urgency === "high" ? "🔴 Needs you now" : "🟠 Needs you today";
-    await send(formatNotice(heading, alert), feedbackButtons(alert.decisionId));
+    await send(format(heading, alert), feedbackButtons(alert.decisionId));
     markAlertSent(db, alert.decisionId);
   }
   for (const reminder of dueReminders(db, now)) {
-    await send(formatNotice("⏰ Reminder", reminder), feedbackButtons(reminder.decisionId));
+    await send(format("⏰ Reminder", reminder), feedbackButtons(reminder.decisionId));
     markReminderSent(db, reminder.reminderId);
   }
 }

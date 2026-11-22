@@ -77,6 +77,10 @@ export function createGmailSource(users: GmailUsers, topicName: string): Source 
         return { events: await toEvents(await recentIds()), nextCursor };
       }
     },
+    describe(payload) {
+      const email = payload as { from?: string; subject?: string };
+      return [`From: ${email.from ?? "?"}`, `Subject: ${email.subject ?? "(no subject)"}`];
+    },
     async renewWatch() {
       const { data } = await users.watch({
         userId: "me",

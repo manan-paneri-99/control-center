@@ -1,0 +1,7 @@
+name = "jarvis-edge"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[queues.producers]]
+binding = "CALENDAR_QUEUE"
+queue = "jarvis-calendar"

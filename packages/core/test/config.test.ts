@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config";
+import { loadConfig, requireEnv } from "../src/config";
 
 const full = {
   TELEGRAM_BOT_TOKEN: "t",
@@ -11,8 +11,6 @@ const full = {
   GOOGLE_CLIENT_ID: "cid",
   GOOGLE_CLIENT_SECRET: "csecret",
   GOOGLE_PROJECT_ID: "proj",
-  GMAIL_PUBSUB_TOPIC: "projects/proj/topics/gmail",
-  GMAIL_PUBSUB_SUBSCRIPTION: "gmail-worker",
 };
 
 describe("loadConfig", () => {
@@ -25,8 +23,6 @@ describe("loadConfig", () => {
         clientId: "cid",
         clientSecret: "csecret",
         projectId: "proj",
-        gmailTopic: "projects/proj/topics/gmail",
-        gmailSubscription: "gmail-worker",
       },
     });
   });
@@ -35,5 +31,12 @@ describe("loadConfig", () => {
     expect(() =>
       loadConfig({ ...full, ANTHROPIC_API_KEY: "", LANGFUSE_SECRET_KEY: undefined }),
     ).toThrow("Missing environment variables: ANTHROPIC_API_KEY, LANGFUSE_SECRET_KEY");
+  });
+
+  it("requireEnv returns the named variables or names the missing ones", () => {
+    expect(requireEnv({ A: "1", B: "2" }, ["A", "B"])).toEqual({ A: "1", B: "2" });
+    expect(() => requireEnv({ A: "1" }, ["A", "B", "C"])).toThrow(
+      "Missing environment variables: B, C",
+    );
   });
 });

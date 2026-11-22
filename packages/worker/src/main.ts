@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { gmail } from "@googleapis/gmail";
+import { inspect } from "node:util";
 import { createAgent, promptTraced, startTracing, triageEvent } from "@jarvis/agents";
 import { type Button, loadConfig } from "@jarvis/core";
-import { createGmailSource, createGoogleClient, readRefreshToken } from "@jarvis/gmail";
+import { createGoogleClient, readRefreshToken } from "@jarvis/gmail";
 import { ensureMemoryFiles, loadMemory, remember } from "@jarvis/memory";
 import {
   decisionMemory,
@@ -17,11 +17,11 @@ import {
 import { createTelegramChannel } from "@jarvis/telegram";
 import { Bot } from "grammy";
 import { createCommandHandler } from "./commands";
+import { buildConnector, REGISTRY } from "./connectors";
 import { createHeartbeat } from "./heartbeat";
 import { deliverPending, handleFeedbackAction } from "./notify";
-import { listenForPushes } from "./pubsub";
 import { ASK_MODEL, createModelRegistry, DB_PATH, MEMORY_DIR, TRIAGE_MODEL } from "./runtime";
-import { createScheduler } from "./scheduler";
+import { createScheduler, type Job } from "./scheduler";
 import { createSyncRunner, watchRenewalJob } from "./sync";
 import { createTriageJob } from "./triage";
 
@@ -30,6 +30,22 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const config = loadConfig(process.env);
+
+const redact = (text: string) =>
+  text
+    .replaceAll(config.telegramBotToken, "<telegram-token>")
+    .replace(/bot\d+:[\w-]{30,}/g, "bot<redacted>");
+const rawError = console.error;
+console.error = (...args: unknown[]) =>
+  rawError(...args.map((a) => redact(typeof a === "string" ? a : inspect(a, { depth: 4 }))));
+process.on("uncaughtException", (err) => {
+  console.error("uncaught exception", err);
+  process.exit(1);
+});
+process.on("unhandledRejection", (err) => {
+  console.error("unhandled rejection", err);
+  process.exit(1);
+});
 const stopTracing = startTracing(config.langfuse);
 
 mkdirSync(dirname(DB_PATH), { recursive: true });
@@ -67,21 +83,24 @@ channel.onReply(
 channel.onAction(async ({ action }) => handleFeedbackAction(db, action));
 
 const googleAuth = createGoogleClient(config.google, readRefreshToken());
-const gmailSource = createGmailSource(
-  gmail({ version: "v1", auth: googleAuth }).users,
-  config.google.gmailTopic,
+const connectors = REGISTRY.map((row) =>
+  buildConnector(row, { env: process.env, googleAuth, googleProjectId: config.google.projectId }),
 );
-const syncGmail = createSyncRunner(db, gmailSource);
+const sources = new Map(connectors.map((c) => [c.source.id, c.source]));
+const describe = (source: string, payload: unknown) =>
+  sources.get(source)?.describe(payload) ?? [`(${source})`];
 
-const heartbeat = createHeartbeat([gmailSource.id], {
-  silenceMs: 12 * HOUR,
-  maxFailures: 3,
-  watchWarnMs: DAY,
-  startedAt: new Date(),
-  lastEventAt: (source) => lastEventReceivedAt(db, source),
-  watchExpiresAt: (source) => getCursor(db, source)?.watchExpiresAt,
-  notify: (text) => send(text),
-});
+const heartbeat = createHeartbeat(
+  connectors.map((c) => ({ id: c.source.id, silenceMs: c.row.silenceMs })),
+  {
+    maxFailures: 3,
+    watchWarnMs: DAY,
+    startedAt: new Date(),
+    lastEventAt: (source) => lastEventReceivedAt(db, source),
+    watchExpiresAt: (source) => getCursor(db, source)?.watchExpiresAt,
+    notify: (text) => send(text),
+  },
+);
 
 const triageNow = createTriageJob({
   db,
@@ -105,42 +124,62 @@ const runTriage = () =>
     try {
       await triageNow();
     } finally {
-      await deliverPending(db, send);
+      await deliverPending(db, send, describe);
     }
   });
 
-const runGmailSync = (via: Via) =>
-  tracked(gmailSource.id, async () => {
-    const inserted = await syncGmail(via);
-    if (inserted === 0) return;
-    console.log(`gmail: ${inserted} new events (${via})`);
-    runTriage().catch((err) => console.error("triage failed", err));
-  });
+const syncs = connectors.map((connector) => {
+  const id = connector.source.id;
+  const syncSource = createSyncRunner(db, connector.source);
+  const run = (via: Via) =>
+    tracked(id, async () => {
+      const inserted = await syncSource(via);
+      if (inserted === 0) return;
+      console.log(`${id}: ${inserted} new events (${via})`);
+      runTriage().catch((err) => console.error("triage failed", err));
+    });
+  return { connector, run };
+});
 
-const scheduler = createScheduler(
-  [
-    { name: "gmail:catch-up-sync", everyMs: 15 * MINUTE, run: () => runGmailSync("sync") },
-    watchRenewalJob(db, gmailSource, { renewWhenLeftMs: 6 * DAY, everyMs: HOUR }),
-    { name: "triage", everyMs: MINUTE, run: runTriage },
-    { name: "heartbeat", everyMs: 5 * MINUTE, run: () => heartbeat.check(new Date()) },
-  ],
-  { onError: (job, err) => console.error(`job ${job} failed`, err) },
-);
+const jobs: Job[] = [
+  { name: "triage", everyMs: MINUTE, run: runTriage },
+  { name: "heartbeat", everyMs: 5 * MINUTE, run: () => heartbeat.check(new Date()) },
+];
+for (const { connector, run } of syncs) {
+  const id = connector.source.id;
+  jobs.push({
+    name: `${id}:catch-up-sync`,
+    everyMs: connector.row.catchUpEveryMs,
+    run: () => run("sync"),
+  });
+  if (connector.renewWatchWhenLeftMs) {
+    jobs.push(
+      watchRenewalJob(db, connector.source, {
+        renewWhenLeftMs: connector.renewWatchWhenLeftMs,
+        everyMs: HOUR,
+      }),
+    );
+  }
+}
+const scheduler = createScheduler(jobs, {
+  onError: (job, err) => console.error(`job ${job} failed`, err),
+});
 
 await channel.start();
-await runGmailSync("sync").catch((err) => console.error("initial gmail sync failed", err));
+for (const { connector, run } of syncs) {
+  await run("sync").catch((err) =>
+    console.error(`initial ${connector.source.id} sync failed`, err),
+  );
+}
 scheduler.start();
-const stopPushes = listenForPushes({
-  projectId: config.google.projectId,
-  subscription: config.google.gmailSubscription,
-  authClient: googleAuth,
-  onPush: () => runGmailSync("push"),
-});
+const stopListeners = syncs.flatMap(({ connector, run }) =>
+  connector.listen ? [connector.listen(() => run("push"))] : [],
+);
 console.log("jarvis worker started");
 
 async function shutdown() {
   scheduler.stop();
-  await stopPushes();
+  await Promise.all(stopListeners.map((stop) => stop()));
   await channel.stop();
   db.close();
   await stopTracing();

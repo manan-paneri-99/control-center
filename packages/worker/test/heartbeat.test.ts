@@ -7,8 +7,7 @@ const at = (hours: number) => new Date(start.getTime() + hours * HOUR);
 
 function setup(state: { lastEventAt?: Date; watchExpiresAt?: Date } = {}) {
   const sent: string[] = [];
-  const heartbeat = createHeartbeat(["gmail"], {
-    silenceMs: 2 * HOUR,
+  const heartbeat = createHeartbeat([{ id: "gmail", silenceMs: 2 * HOUR }], {
     maxFailures: 3,
     watchWarnMs: 24 * HOUR,
     startedAt: start,
