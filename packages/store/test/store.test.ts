@@ -20,6 +20,7 @@ describe("store", () => {
       "003_memory.sql",
       "004_calls.sql",
       "005_triage_failures.sql",
+      "006_decisions.sql",
     ]);
   });
 

@@ -15,6 +15,7 @@ export const MODELS = {
   triage: "anthropic/claude-haiku-5-5",
   briefing: "anthropic/claude-sonnet-5-5",
   ask: "anthropic/claude-haiku-5-5",
+  review: "anthropic/claude-sonnet-5-5",
 };
 export type ModelRole = keyof typeof MODELS;
 

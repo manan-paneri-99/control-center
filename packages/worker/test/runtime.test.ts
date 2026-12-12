@@ -10,6 +10,7 @@ describe("createModelRegistry", () => {
       triage: { provider: "anthropic", modelId: "claude-haiku-5-5" },
       briefing: { provider: "anthropic", modelId: "claude-sonnet-5-5" },
       ask: { provider: "anthropic", modelId: "claude-haiku-5-5" },
+      review: { provider: "anthropic", modelId: "claude-sonnet-5-5" },
     });
     expect(models.getProviders().map((p) => p.id)).toEqual(["anthropic"]);
   });

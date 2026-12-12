@@ -5,6 +5,7 @@ import { calendar } from "@googleapis/calendar";
 import {
   createAgent,
   promptTraced,
+  reviewCall,
   startTracing,
   triageEvent,
   writeBriefing,
@@ -32,6 +33,7 @@ import { createCommandHandler } from "./commands";
 import { buildConnector, REGISTRY } from "./connectors";
 import { createHeartbeat } from "./heartbeat";
 import { deliverPending, handleFeedbackAction } from "./notify";
+import { createReviewJob } from "./review";
 import {
   CALL_API_PORT,
   CALL_SLOTS,
@@ -181,6 +183,14 @@ const triageNow = createTriageJob({
   triage: (event, memory) => triageEvent(models, roles.triage, event, { memory }),
 });
 
+const reviewCalls = createReviewJob({
+  db,
+  memoryDir: MEMORY_DIR,
+  timeZone: TIME_ZONE,
+  loadMemory: () => loadMemory(MEMORY_DIR),
+  review: (input) => reviewCall(models, roles.review, input),
+});
+
 async function tracked(name: string, run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
@@ -216,6 +226,7 @@ const syncs = connectors.map((connector) => {
 const jobs: Job[] = [
   { name: "triage", everyMs: MINUTE, run: runTriage },
   { name: "calls", everyMs: MINUTE, run: () => tracked("calls", calls.tick) },
+  { name: "review", everyMs: MINUTE, run: () => tracked("review", reviewCalls) },
   { name: "heartbeat", everyMs: 5 * MINUTE, run: () => heartbeat.check(new Date()) },
 ];
 for (const { connector, run } of syncs) {

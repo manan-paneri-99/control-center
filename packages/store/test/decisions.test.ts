@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { createCall, recordCallTranscript } from "../src/calls";
+import { openDb } from "../src/db";
+import { openDecisions, recordReview, unreviewedCalls } from "../src/decisions";
+
+const ended = new Date("2026-12-13T15:30:00Z");
+
+function setup() {
+  const db = openDb(":memory:");
+  const call = (kind: "evening" | "adhoc", status: "link_sent" | "missed") =>
+    createCall(db, { kind, localDate: "2026-12-13", scheduledAt: ended, status });
+  const done = call("evening", "link_sent");
+  recordCallTranscript(db, done, [{ role: "user", text: "hi" }], [], ended);
+  call("adhoc", "link_sent");
+  call("adhoc", "missed");
+  return { db, done };
+}
+
+describe("decisions store", () => {
+  it("lists completed calls with a transcript that are not reviewed yet", () => {
+    const { db, done } = setup();
+    expect(unreviewedCalls(db)).toEqual([
+      {
+        id: done,
+        kind: "evening",
+        localDate: "2026-12-13",
+        endedAt: ended,
+        transcript: [{ role: "user", text: "hi" }],
+      },
+    ]);
+  });
+
+  it("stores the review and marks the call reviewed together", () => {
+    const { db, done } = setup();
+    const ids = recordReview(
+      db,
+      done,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "semantic", text: "Has an interview on Monday" },
+      ],
+      "t1",
+    );
+    expect(ids).toHaveLength(2);
+    expect(unreviewedCalls(db)).toEqual([]);
+    const rows = db.prepare("SELECT kind, text, status, trace_id FROM decisions ORDER BY id").all();
+    expect(rows.map((r) => [r.kind, r.text, r.status, r.trace_id])).toEqual([
+      ["decision", "Prep at 2:15.", "proposed", "t1"],
+      ["semantic", "Has an interview on Monday", "proposed", "t1"],
+    ]);
+  });
+
+  it("rolls back when an item is invalid, leaving the call unreviewed", () => {
+    const { db, done } = setup();
+    expect(() =>
+      recordReview(
+        db,
+        done,
+        [
+          { kind: "decision", text: "ok" },
+          { kind: "bogus" as "decision", text: "x" },
+        ],
+        "t",
+      ),
+    ).toThrow();
+    expect(unreviewedCalls(db).map((c) => c.id)).toEqual([done]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM decisions").get()?.n).toBe(0);
+  });
+
+  it("open decisions are unanswered decisions only, not memory proposals or answered ones", () => {
+    const { db, done } = setup();
+    const [kept, confirmed] = recordReview(
+      db,
+      done,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "decision", text: "Call Sumit." },
+        { kind: "procedural", text: "No calls before 9" },
+      ],
+      "t",
+      ended,
+    );
+    db.prepare("UPDATE decisions SET status = 'confirmed' WHERE id = ?").run(confirmed as number);
+    expect(openDecisions(db)).toEqual([
+      { id: kept, callId: done, text: "Prep at 2:15.", createdAt: ended },
+    ]);
+  });
+});
