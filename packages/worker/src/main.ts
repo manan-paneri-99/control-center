@@ -178,6 +178,8 @@ const heartbeat = createHeartbeat(
 const triageNow = createTriageJob({
   db,
   harness: "pi",
+  describe,
+  notify: (text) => send(text),
   loadMemory: () => loadMemory(MEMORY_DIR),
   triage: (event, memory) => triageEvent(models, TRIAGE_MODEL, event, { memory }),
 });

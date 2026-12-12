@@ -69,4 +69,11 @@ export function fakeTriage(fail: (subject: string) => boolean = () => false) {
 }
 
 export const triageAll = (db: DatabaseSync) =>
-  createTriageJob({ db, harness: "pi", loadMemory, triage: fakeTriage().triage })();
+  createTriageJob({ db, ...jobDeps, triage: fakeTriage().triage })();
+
+export const jobDeps = {
+  harness: "pi",
+  loadMemory,
+  describe: (_source: string, payload: unknown) => [(payload as { subject: string }).subject],
+  notify: async () => {},
+};

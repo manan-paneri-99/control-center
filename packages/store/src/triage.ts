@@ -49,15 +49,38 @@ function toNotice(row: Record<string, unknown>): Notice {
 const NOTICE_COLUMNS = `d.id AS decision_id, d.action, d.urgency, d.reason,
   e.id AS event_id, e.source, e.kind, e.occurred_at, e.payload_json`;
 
+export const MAX_TRIAGE_ATTEMPTS = 3;
+
 export function untriagedEvents(db: DatabaseSync, limit: number): StoredEvent[] {
   return db
     .prepare(
       `SELECT e.id AS event_id, e.source, e.kind, e.occurred_at, e.payload_json
-       FROM events e LEFT JOIN triage_decisions d ON d.event_id = e.id
-       WHERE d.id IS NULL ORDER BY e.id LIMIT ?`,
+       FROM events e
+       LEFT JOIN triage_decisions d ON d.event_id = e.id
+       LEFT JOIN triage_failures f ON f.event_id = e.id
+       WHERE d.id IS NULL AND (f.attempts IS NULL OR f.attempts < ?)
+       ORDER BY e.id LIMIT ?`,
     )
-    .all(limit)
+    .all(MAX_TRIAGE_ATTEMPTS, limit)
     .map(toStoredEvent);
+}
+
+export function recordTriageFailure(
+  db: DatabaseSync,
+  eventId: number,
+  error: string,
+  now = new Date(),
+): number {
+  const row = db
+    .prepare(
+      `INSERT INTO triage_failures (event_id, attempts, last_error, last_attempt_at)
+       VALUES (?, 1, ?, ?)
+       ON CONFLICT (event_id) DO UPDATE SET attempts = attempts + 1,
+         last_error = excluded.last_error, last_attempt_at = excluded.last_attempt_at
+       RETURNING attempts`,
+    )
+    .get(eventId, error, now.toISOString());
+  return row?.attempts as number;
 }
 
 export function recordDecision(db: DatabaseSync, decision: NewDecision, now = new Date()): number {

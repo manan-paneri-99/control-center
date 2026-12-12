@@ -1,8 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { TriageInput, TriageResult } from "@jarvis/agents";
+import { ModelRequestError, type TriageInput, type TriageResult } from "@jarvis/agents";
 import type { MemoryFile, MemoryLine } from "@jarvis/core";
 import type { MemorySnapshot } from "@jarvis/memory";
-import { logMemoryOp, recordDecision, untriagedEvents } from "@jarvis/store";
+import {
+  logMemoryOp,
+  MAX_TRIAGE_ATTEMPTS,
+  recordDecision,
+  recordTriageFailure,
+  untriagedEvents,
+} from "@jarvis/store";
 
 const BATCH = 20;
 const MEMORY_FILES: MemoryFile[] = ["semantic", "procedural"];
@@ -12,6 +18,8 @@ export function createTriageJob(deps: {
   harness: string;
   loadMemory(): MemorySnapshot;
   triage(input: TriageInput, memory: MemoryLine[]): Promise<TriageResult>;
+  describe(source: string, payload: unknown): string[];
+  notify(text: string): Promise<unknown>;
 }) {
   let running: Promise<void> | undefined;
 
@@ -49,6 +57,12 @@ export function createTriageJob(deps: {
         });
       } catch (err) {
         failures.push(err);
+        if (err instanceof ModelRequestError) continue;
+        const attempts = recordTriageFailure(deps.db, event.id, String(err));
+        if (attempts === MAX_TRIAGE_ATTEMPTS) {
+          const [line] = deps.describe(event.source, event.payload);
+          await deps.notify(`⚠️ skipped triage for ${event.source} item ${line}: ${err}`);
+        }
       }
     }
     if (failures.length > 0) {

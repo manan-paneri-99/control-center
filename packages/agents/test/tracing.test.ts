@@ -3,7 +3,7 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
 import { afterAll, describe, expect, it } from "vitest";
 import { createAgent } from "../src/agent";
-import { promptTraced, startTracing } from "../src/tracing";
+import { ModelRequestError, promptTraced, startTracing } from "../src/tracing";
 
 const exporter = new InMemorySpanExporter();
 const stopTracing = startTracing({ exporter, flushAt: 1 });
@@ -48,9 +48,9 @@ describe("promptTraced", () => {
     const model = faux.getModel();
     const agent = createAgent(models, { provider: model.provider, modelId: model.id }, "x");
 
-    await expect(promptTraced(agent, "fails", "ping")).rejects.toThrow(
-      "Your credit balance is too low",
-    );
+    const error = await promptTraced(agent, "fails", "ping").catch((err) => err);
+    expect(error).toBeInstanceOf(ModelRequestError);
+    expect(error.message).toBe("Your credit balance is too low");
   });
 
   it("rejects an unknown model", () => {

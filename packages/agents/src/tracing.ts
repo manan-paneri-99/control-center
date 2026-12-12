@@ -10,6 +10,9 @@ export function startTracing(params: LangfuseSpanProcessorParams): () => Promise
   return () => sdk.shutdown();
 }
 
+/** The model request itself failed (credits, provider outage, network), not the agent's output. */
+export class ModelRequestError extends Error {}
+
 export interface TracedResult {
   text: string;
   traceId: string;
@@ -54,7 +57,7 @@ export async function promptTraced(
     const message = last.errorMessage ?? "model request failed";
     root.update({ level: "ERROR", statusMessage: message });
     root.end();
-    throw new Error(message);
+    throw new ModelRequestError(message);
   }
   const text = last?.role === "assistant" ? textOf(last) : "";
   root.update({ output: text });

@@ -3,6 +3,7 @@ import { openDb } from "../src/db";
 import { recordSync } from "../src/events";
 import {
   dueReminders,
+  MAX_TRIAGE_ATTEMPTS,
   markAlertSent,
   markReminderSent,
   type NewDecision,
@@ -11,6 +12,7 @@ import {
   recentNotices,
   recordDecision,
   recordFeedback,
+  recordTriageFailure,
   triageStats,
   untriagedEvents,
 } from "../src/triage";
@@ -146,5 +148,16 @@ describe("triage store", () => {
       up: 1,
       down: 1,
     });
+  });
+
+  it("counts failures per event and leaves an event out once it reaches the limit", () => {
+    const { db, eventIds } = setup(["a", "b"]);
+    const [a] = eventIds as [number];
+    expect(recordTriageFailure(db, a, "x")).toBe(1);
+    expect(recordTriageFailure(db, a, "y")).toBe(2);
+    expect(untriagedEvents(db, 10)).toHaveLength(2);
+    expect(recordTriageFailure(db, a, "z")).toBe(MAX_TRIAGE_ATTEMPTS);
+    expect(untriagedEvents(db, 10).map((e) => e.payload)).toEqual([{ subject: "b" }]);
+    expect(db.prepare("SELECT last_error FROM triage_failures").get()?.last_error).toBe("z");
   });
 });
