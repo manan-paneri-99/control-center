@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { calendar_v3 } from "@googleapis/calendar";
 import type { Source, SourceEvent } from "@jarvis/core";
 
@@ -131,13 +131,28 @@ function startOf(event: calendar_v3.Schema$Event): Date | undefined {
   return value ? new Date(value) : undefined;
 }
 
+function contentHash(event: calendar_v3.Schema$Event): string {
+  const attendees = [
+    ...new Set((event.attendees ?? []).map((a) => `${a.email?.toLowerCase()}:${a.responseStatus}`)),
+  ].sort();
+  const start = event.start?.dateTime ?? event.start?.date;
+  const end = event.end?.dateTime ?? event.end?.date;
+  return createHash("sha256")
+    .update(JSON.stringify([event.status, event.summary, start, end, attendees]))
+    .digest("hex")
+    .slice(0, 12);
+}
+
 function toEvent(event: calendar_v3.Schema$Event): SourceEvent {
+  const hash = contentHash(event);
   return {
     sourceId: `${event.id}:${event.updated}`,
     kind: "calendar_event",
     occurredAt: new Date(event.updated ?? Date.now()),
+    dedupeKey: { entity: event.id ?? "", hash },
     payload: {
       id: event.id,
+      contentHash: hash,
       status: event.status,
       summary: event.summary,
       start: event.start?.dateTime ?? event.start?.date,

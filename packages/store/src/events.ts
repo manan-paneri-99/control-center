@@ -53,10 +53,20 @@ export function recordSync(
     `INSERT INTO source_cursors (source, cursor, updated_at) VALUES (?, ?, ?)
      ON CONFLICT (source) DO UPDATE SET cursor = excluded.cursor, updated_at = excluded.updated_at`,
   );
+  const latestHash = db.prepare(
+    `SELECT json_extract(payload_json, '$.contentHash') AS hash FROM events
+     WHERE source = ? AND json_extract(payload_json, '$.id') = ? ORDER BY id DESC LIMIT 1`,
+  );
   db.exec("BEGIN");
   try {
     let inserted = 0;
     for (const event of events) {
+      if (
+        event.dedupeKey &&
+        latestHash.get(source, event.dedupeKey.entity)?.hash === event.dedupeKey.hash
+      ) {
+        continue;
+      }
       const result = insert.run(
         source,
         event.sourceId,

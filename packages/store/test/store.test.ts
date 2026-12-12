@@ -35,6 +35,39 @@ describe("store", () => {
     ]);
   });
 
+  it("skips an event whose content matches the latest stored version, but keeps reverts", () => {
+    const db = openDb(":memory:");
+    const version = (updated: string, hash: string) => ({
+      sourceId: `m:${updated}`,
+      kind: "calendar_event",
+      occurredAt: new Date(updated),
+      dedupeKey: { entity: "m", hash },
+      payload: { id: "m", contentHash: hash },
+    });
+    const at2pm = "h-2pm";
+    const at3pm = "h-3pm";
+
+    expect(recordSync(db, "calendar", [version("2026-11-22T09:00:00Z", at2pm)], "sync", "1")).toBe(
+      1,
+    );
+    expect(recordSync(db, "calendar", [version("2026-11-22T09:05:00Z", at2pm)], "sync", "2")).toBe(
+      0,
+    );
+    expect(
+      recordSync(
+        db,
+        "calendar",
+        [version("2026-11-22T09:10:00Z", at3pm), version("2026-11-22T09:15:00Z", at3pm)],
+        "sync",
+        "3",
+      ),
+    ).toBe(1);
+    expect(recordSync(db, "calendar", [version("2026-11-22T09:20:00Z", at2pm)], "sync", "4")).toBe(
+      1,
+    );
+    expect(getCursor(db, "calendar")?.cursor).toBe("4");
+  });
+
   it("stores the cursor with the events and keeps watch expiry across cursor updates", () => {
     const db = openDb(":memory:");
     expect(getCursor(db, "gmail")).toBeUndefined();

@@ -3,6 +3,8 @@ export interface SourceEvent {
   kind: string;
   occurredAt: Date;
   payload: unknown;
+  /** Skip the event when the latest stored event whose payload `id` is `entity` has `contentHash` equal to `hash`. */
+  dedupeKey?: { entity: string; hash: string };
 }
 
 export interface SyncResult {

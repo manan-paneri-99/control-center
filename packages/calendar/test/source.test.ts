@@ -84,6 +84,34 @@ describe("calendar source", () => {
     });
   });
 
+  it("hashes what matters: time and RSVPs change it; attendee order, case, duplicates and location do not", async () => {
+    const base = event("m", "2026-11-23T10:00:00Z");
+    const two = [
+      { email: "me@example.com", responseStatus: "needsAction", self: true },
+      { email: "a@example.com", responseStatus: "accepted" },
+    ];
+    const variants = [
+      { ...base, attendees: two },
+      {
+        ...base,
+        attendees: [two[1], two[0], { email: "A@example.com", responseStatus: "accepted" }],
+      },
+      { ...base, attendees: two, location: "Room 2", updated: "2026-11-22T09:10:00Z" },
+      { ...base, attendees: [two[0], { email: "a@example.com", responseStatus: "declined" }] },
+      { ...base, attendees: two, start: { dateTime: "2026-11-23T11:00:00Z" } },
+    ];
+    const { events } = fakeEvents(() => ({ items: variants, nextSyncToken: "s" }));
+    const result = await createCalendarSource(events, options).sync("s0");
+    const hashes = result.events.map((e) => e.dedupeKey?.hash);
+
+    expect(result.events[0]?.dedupeKey).toEqual({ entity: "m", hash: hashes[0] });
+    expect(result.events[0]?.payload).toMatchObject({ id: "m", contentHash: hashes[0] });
+    expect(hashes[1]).toBe(hashes[0]);
+    expect(hashes[2]).toBe(hashes[0]);
+    expect(hashes[3]).not.toBe(hashes[0]);
+    expect(hashes[4]).not.toBe(hashes[0]);
+  });
+
   it("on an expired sync token, emits upcoming events and takes a fresh token", async () => {
     const { events, calls } = fakeEvents((p) => {
       if (p.syncToken) throw Object.assign(new Error("gone"), { status: 410 });
