@@ -1,6 +1,12 @@
 import type { Button } from "@jarvis/core";
+import { applyEdit, createCall, openDb, recordCallTranscript, recordReview } from "@jarvis/store";
 import { describe, expect, it } from "vitest";
-import { deliverPending, handleFeedbackAction } from "../src/notify";
+import {
+  deliverDecisions,
+  deliverPending,
+  handleDecisionAction,
+  handleFeedbackAction,
+} from "../src/notify";
 import { createScheduler } from "../src/scheduler";
 import { seed, triageAll } from "./fixtures";
 
@@ -98,5 +104,85 @@ describe("handleFeedbackAction", () => {
         .map((r) => r.verdict),
     ).toEqual(["up"]);
     expect(handleFeedbackAction(db, "something-else")).toBeUndefined();
+  });
+});
+
+describe("decision approval", () => {
+  function reviewed() {
+    const db = openDb(":memory:");
+    const callId = createCall(db, {
+      kind: "evening",
+      localDate: "2026-12-13",
+      scheduledAt: new Date("2026-12-13T15:00:00Z"),
+      status: "link_sent",
+    });
+    recordCallTranscript(db, callId, [{ role: "user", text: "ok" }], []);
+    const [decision, memory] = recordReview(
+      db,
+      callId,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "procedural", text: "Prefers 30-minute prep blocks" },
+      ],
+      "t",
+    ) as [number, number];
+    return { db, decision, memory };
+  }
+
+  it("sends each proposed item once with ✅ ✏️ ❌ and stores the message id", async () => {
+    const { db, decision } = reviewed();
+    const sent: { text: string; buttons: Button[] }[] = [];
+    const send = async (text: string, buttons: Button[]) => sent.push({ text, buttons }) + 100;
+
+    await deliverDecisions(db, send);
+    await deliverDecisions(db, send);
+
+    expect(sent).toEqual([
+      {
+        text: "📌 Decision\n\nPrep at 2:15.",
+        buttons: [
+          { label: "✅", action: `dec:${decision}:ok` },
+          { label: "✏️", action: `dec:${decision}:edit` },
+          { label: "❌", action: `dec:${decision}:no` },
+        ],
+      },
+      {
+        text: "🧠 Remember (how you like things)\n\nPrefers 30-minute prep blocks",
+        buttons: expect.any(Array),
+      },
+    ]);
+    const ids = db.prepare("SELECT telegram_msg_id FROM decisions ORDER BY id").all();
+    expect(ids.map((r) => r.telegram_msg_id)).toEqual([101, 102]);
+  });
+
+  it("records ✅ and ❌ taps and marks the chosen button", async () => {
+    const { db, decision, memory } = reviewed();
+    const send = async () => {};
+
+    const ok = await handleDecisionAction(db, `dec:${decision}:ok`, send);
+    const no = await handleDecisionAction(db, `dec:${memory}:no`, send);
+
+    expect(ok?.toast).toBe("Confirmed.");
+    expect(ok?.buttons?.map((b) => b.label)).toEqual(["✅ ✓", "✏️", "❌"]);
+    expect(no?.toast).toBe("Dropped.");
+    const rows = db.prepare("SELECT status FROM decisions ORDER BY id").all();
+    expect(rows.map((r) => r.status)).toEqual(["confirmed", "rejected"]);
+    expect(await handleDecisionAction(db, "dec:999:ok", send)).toEqual({ toast: "Not found." });
+    expect(await handleDecisionAction(db, "fb:1:up", send)).toBeUndefined();
+  });
+
+  it("on ✏️ asks for the corrected text and waits for it", async () => {
+    const { db, decision } = reviewed();
+    const asked: string[] = [];
+
+    const result = await handleDecisionAction(db, `dec:${decision}:edit`, async (text) =>
+      asked.push(text),
+    );
+
+    expect(result?.buttons?.map((b) => b.label)).toEqual(["✅", "✏️ ✓", "❌"]);
+    expect(asked).toEqual([
+      "Send the corrected text for:\nPrep at 2:15.\n\n/cancel to keep it as it is.",
+    ]);
+    expect(applyEdit(db, "Prep at 2:30.")?.text).toBe("Prep at 2:30.");
   });
 });

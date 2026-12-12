@@ -67,6 +67,83 @@ export function recordReview(
   }
 }
 
+export interface ProposedItem {
+  id: number;
+  kind: DecisionKind;
+  text: string;
+}
+
+function toItem(row: Record<string, unknown> | undefined): ProposedItem | undefined {
+  return row && { id: row.id as number, kind: row.kind as DecisionKind, text: row.text as string };
+}
+
+/** Proposed items not yet sent to the owner. */
+export function unsentDecisions(db: DatabaseSync): ProposedItem[] {
+  return db
+    .prepare(
+      `SELECT id, kind, text FROM decisions
+       WHERE telegram_msg_id IS NULL AND status = 'proposed' ORDER BY id`,
+    )
+    .all()
+    .map((row) => toItem(row) as ProposedItem);
+}
+
+export function markDecisionSent(db: DatabaseSync, id: number, messageId: number): void {
+  db.prepare("UPDATE decisions SET telegram_msg_id = ? WHERE id = ?").run(messageId, id);
+}
+
+export function answerDecision(
+  db: DatabaseSync,
+  id: number,
+  status: "confirmed" | "rejected",
+  now = new Date(),
+): ProposedItem | undefined {
+  return toItem(
+    db
+      .prepare(
+        "UPDATE decisions SET status = ?, answered_at = ? WHERE id = ? RETURNING id, kind, text",
+      )
+      .get(status, now.toISOString(), id),
+  );
+}
+
+/** Marks one item as waiting for corrected text; any other waiting item goes back to proposed. */
+export function startEdit(db: DatabaseSync, id: number): ProposedItem | undefined {
+  cancelEdit(db);
+  return toItem(
+    db
+      .prepare(
+        "UPDATE decisions SET status = 'awaiting_edit' WHERE id = ? RETURNING id, kind, text",
+      )
+      .get(id),
+  );
+}
+
+export function applyEdit(
+  db: DatabaseSync,
+  text: string,
+  now = new Date(),
+): ProposedItem | undefined {
+  return toItem(
+    db
+      .prepare(
+        `UPDATE decisions SET text = ?, status = 'edited', answered_at = ?
+         WHERE status = 'awaiting_edit' RETURNING id, kind, text`,
+      )
+      .get(text, now.toISOString()),
+  );
+}
+
+export function cancelEdit(db: DatabaseSync): ProposedItem | undefined {
+  return toItem(
+    db
+      .prepare(
+        "UPDATE decisions SET status = 'proposed' WHERE status = 'awaiting_edit' RETURNING id, kind, text",
+      )
+      .get(),
+  );
+}
+
 /** Decisions the owner has not answered yet; these go into the next briefing. */
 export function openDecisions(db: DatabaseSync): OpenDecision[] {
   return db

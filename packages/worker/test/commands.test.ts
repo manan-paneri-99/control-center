@@ -7,6 +7,7 @@ describe("command handler", () => {
   const asked: string[] = [];
   const remembered: string[] = [];
   const calls: string[] = [];
+  let editing = false;
   const handle = createCommandHandler({
     ask: async (question) => {
       asked.push(question);
@@ -22,6 +23,8 @@ describe("command handler", () => {
       return { id: "abc123", file: "semantic", text: fact.trim() };
     },
     call: async () => void calls.push("call"),
+    applyEdit: (text) => (editing ? { id: 3, kind: "decision", text } : undefined),
+    cancelEdit: () => (editing ? { id: 3, kind: "decision", text: "Prep at 2:15." } : undefined),
     why: (id) =>
       id === 6
         ? {
@@ -87,5 +90,18 @@ describe("command handler", () => {
 
   it("ignores other text", async () => {
     expect(await handle(message("hello"))).toBeUndefined();
+  });
+
+  it("takes plain text as the edit only while one is pending, and /cancel keeps the original", async () => {
+    editing = false;
+    expect(await handle(message("Prep at 2:30 instead."))).toBeUndefined();
+    expect(await handle(message("/cancel"))).toBe("Nothing to cancel.");
+    editing = true;
+    expect(await handle(message("  Prep at 2:30 instead. "))).toBe(
+      "Updated:\nPrep at 2:30 instead.",
+    );
+    expect(await handle(message("/cancel"))).toBe("Kept as it is:\nPrep at 2:15.");
+    expect(await handle(message("/unknown"))).toBeUndefined();
+    editing = false;
   });
 });

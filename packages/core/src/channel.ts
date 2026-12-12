@@ -26,7 +26,8 @@ export type ActionHandler = (event: ActionEvent) => Promise<ActionResult | undef
 export interface Channel {
   onReply(handler: ReplyHandler): void;
   onAction(handler: ActionHandler): void;
-  send(chatId: string, text: string, buttons?: Button[]): Promise<void>;
+  /** Resolves to the sent message's id. */
+  send(chatId: string, text: string, buttons?: Button[]): Promise<number>;
   start(): Promise<void>;
   stop(): Promise<void>;
 }

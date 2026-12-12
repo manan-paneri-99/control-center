@@ -9,7 +9,7 @@ export interface HeartbeatOptions {
   startedAt: Date;
   lastEventAt(source: string): Date | undefined;
   watchExpiresAt(source: string): Date | undefined;
-  notify(text: string): Promise<void>;
+  notify(text: string): Promise<unknown>;
 }
 
 export function createHeartbeat(sources: HeartbeatSource[], options: HeartbeatOptions) {

@@ -1,6 +1,6 @@
 import type { TracedResult } from "@jarvis/agents";
 import type { MemoryLine, ReplyHandler } from "@jarvis/core";
-import type { DecisionMemory, TriageStats } from "@jarvis/store";
+import type { DecisionMemory, ProposedItem, TriageStats } from "@jarvis/store";
 
 export interface CommandDeps {
   ask(question: string): Promise<TracedResult>;
@@ -8,6 +8,8 @@ export interface CommandDeps {
   remember(fact: string): MemoryLine;
   why(decisionId: number): DecisionMemory | undefined;
   call(): Promise<void>;
+  applyEdit(text: string): ProposedItem | undefined;
+  cancelEdit(): ProposedItem | undefined;
 }
 
 function formatWhy(decisionId: number, memory: DecisionMemory | undefined): string {
@@ -32,6 +34,10 @@ function formatTriageStats(stats: TriageStats): string {
 export function createCommandHandler(deps: CommandDeps): ReplyHandler {
   return async ({ text }) => {
     if (text === "/ping") return "pong";
+    if (text === "/cancel") {
+      const kept = deps.cancelEdit();
+      return kept ? `Kept as it is:\n${kept.text}` : "Nothing to cancel.";
+    }
     if (text === "/triage stats") return formatTriageStats(deps.triageStats());
     if (text === "/call") {
       await deps.call();
@@ -49,6 +55,10 @@ export function createCommandHandler(deps: CommandDeps): ReplyHandler {
     if (text.startsWith("/ask ")) {
       const result = await deps.ask(text.slice("/ask ".length).trim());
       return `${result.text}\n\ntrace: ${result.traceId}`;
+    }
+    if (!text.startsWith("/")) {
+      const edited = deps.applyEdit(text.trim());
+      if (edited) return `Updated:\n${edited.text}`;
     }
     return undefined;
   };

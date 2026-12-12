@@ -74,7 +74,7 @@ export function createCalls(deps: {
   timeZone: string;
   brief(kind: CallKind, now: Date): Promise<string>;
   link(callId: number): Promise<string>;
-  send(text: string, buttons?: Button[]): Promise<void>;
+  send(text: string, buttons?: Button[]): Promise<unknown>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());

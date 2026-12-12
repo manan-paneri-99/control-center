@@ -55,7 +55,8 @@ function setup() {
   const calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload });
-    return { ok: true, result: true } as never;
+    const result = method === "sendMessage" ? { message_id: 7 } : true;
+    return { ok: true, result } as never;
   });
   return { bot, calls, channel: createTelegramChannel(bot, "42") };
 }
@@ -91,9 +92,9 @@ describe("telegram channel", () => {
     expect(calls).toEqual([]);
   });
 
-  it("sends buttons as an inline keyboard", async () => {
+  it("sends buttons as an inline keyboard and returns the message id", async () => {
     const { calls, channel } = setup();
-    await channel.send("42", "alert", [
+    const messageId = await channel.send("42", "alert", [
       { label: "👍", action: "fb:1:up" },
       { label: "👎", action: "fb:1:down" },
     ]);
@@ -114,6 +115,7 @@ describe("telegram channel", () => {
         }),
       },
     ]);
+    expect(messageId).toBe(7);
   });
 
   it("sends url buttons as links", async () => {

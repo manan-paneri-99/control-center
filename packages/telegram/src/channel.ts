@@ -50,11 +50,12 @@ export function createTelegramChannel(bot: Bot, ownerChatId: string): Channel {
       });
     },
     async send(chatId, text, buttons) {
-      await bot.api.sendMessage(
+      const message = await bot.api.sendMessage(
         chatId,
         text,
         buttons ? { reply_markup: keyboard(buttons) } : undefined,
       );
+      return message.message_id;
     },
     start() {
       return new Promise((resolve, reject) => {

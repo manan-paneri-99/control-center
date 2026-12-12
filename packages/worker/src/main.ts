@@ -15,6 +15,8 @@ import { type Button, loadConfig, requireEnv } from "@jarvis/core";
 import { createGoogleClient, readRefreshToken } from "@jarvis/gmail";
 import { ensureMemoryFiles, loadMemory, remember } from "@jarvis/memory";
 import {
+  applyEdit,
+  cancelEdit,
   decisionMemory,
   getCursor,
   lastCompletedCall,
@@ -32,7 +34,12 @@ import { createCallLink, createCalls } from "./calls";
 import { createCommandHandler } from "./commands";
 import { buildConnector, REGISTRY } from "./connectors";
 import { createHeartbeat } from "./heartbeat";
-import { deliverPending, handleFeedbackAction } from "./notify";
+import {
+  deliverDecisions,
+  deliverPending,
+  handleDecisionAction,
+  handleFeedbackAction,
+} from "./notify";
 import { createReviewJob } from "./review";
 import {
   CALL_API_PORT,
@@ -156,10 +163,15 @@ channel.onReply(
     },
     why: (decisionId) => decisionMemory(db, decisionId),
     call: () => calls.callNow(),
+    applyEdit: (text) => applyEdit(db, text),
+    cancelEdit: () => cancelEdit(db),
   }),
 );
 channel.onAction(
-  async ({ action }) => handleFeedbackAction(db, action) ?? (await calls.handleAction(action)),
+  async ({ action }) =>
+    handleFeedbackAction(db, action) ??
+    (await handleDecisionAction(db, action, send)) ??
+    (await calls.handleAction(action)),
 );
 
 const heartbeat = createHeartbeat(
@@ -226,7 +238,18 @@ const syncs = connectors.map((connector) => {
 const jobs: Job[] = [
   { name: "triage", everyMs: MINUTE, run: runTriage },
   { name: "calls", everyMs: MINUTE, run: () => tracked("calls", calls.tick) },
-  { name: "review", everyMs: MINUTE, run: () => tracked("review", reviewCalls) },
+  {
+    name: "review",
+    everyMs: MINUTE,
+    run: () =>
+      tracked("review", async () => {
+        try {
+          await reviewCalls();
+        } finally {
+          await deliverDecisions(db, send);
+        }
+      }),
+  },
   { name: "heartbeat", everyMs: 5 * MINUTE, run: () => heartbeat.check(new Date()) },
 ];
 for (const { connector, run } of syncs) {

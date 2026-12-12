@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { createCall, recordCallTranscript } from "../src/calls";
 import { openDb } from "../src/db";
-import { openDecisions, recordReview, unreviewedCalls } from "../src/decisions";
+import {
+  answerDecision,
+  applyEdit,
+  cancelEdit,
+  markDecisionSent,
+  openDecisions,
+  recordReview,
+  startEdit,
+  unreviewedCalls,
+  unsentDecisions,
+} from "../src/decisions";
 
 const ended = new Date("2026-12-13T15:30:00Z");
 
@@ -84,5 +94,66 @@ describe("decisions store", () => {
     expect(openDecisions(db)).toEqual([
       { id: kept, callId: done, text: "Prep at 2:15.", createdAt: ended },
     ]);
+  });
+
+  it("tracks which proposed items were sent", () => {
+    const { db, done } = setup();
+    const [a, b] = recordReview(
+      db,
+      done,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "semantic", text: "Has an interview" },
+      ],
+      "t",
+    ) as [number, number];
+    expect(unsentDecisions(db)).toEqual([
+      { id: a, kind: "decision", text: "Prep at 2:15." },
+      { id: b, kind: "semantic", text: "Has an interview" },
+    ]);
+    markDecisionSent(db, a, 7);
+    expect(unsentDecisions(db).map((d) => d.id)).toEqual([b]);
+    expect(
+      db.prepare("SELECT telegram_msg_id FROM decisions WHERE id = ?").get(a)?.telegram_msg_id,
+    ).toBe(7);
+  });
+
+  it("records answers, and edits one item at a time", () => {
+    const { db, done } = setup();
+    const [a, b] = recordReview(
+      db,
+      done,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "decision", text: "Call Sumit." },
+      ],
+      "t",
+    ) as [number, number];
+    const status = (id: number) =>
+      db.prepare("SELECT status, answered_at FROM decisions WHERE id = ?").get(id);
+
+    expect(answerDecision(db, a, "rejected", ended)).toEqual({
+      id: a,
+      kind: "decision",
+      text: "Prep at 2:15.",
+    });
+    expect(status(a)).toEqual({ status: "rejected", answered_at: ended.toISOString() });
+    expect(answerDecision(db, 999, "confirmed")).toBeUndefined();
+
+    expect(applyEdit(db, "nothing pending")).toBeUndefined();
+    startEdit(db, a);
+    startEdit(db, b);
+    expect(status(a)?.status).toBe("proposed");
+    expect(cancelEdit(db)).toEqual({ id: b, kind: "decision", text: "Call Sumit." });
+    expect(status(b)?.status).toBe("proposed");
+
+    startEdit(db, b);
+    expect(applyEdit(db, "Call Sumit on Friday.", ended)).toEqual({
+      id: b,
+      kind: "decision",
+      text: "Call Sumit on Friday.",
+    });
+    expect(status(b)).toEqual({ status: "edited", answered_at: ended.toISOString() });
+    expect(cancelEdit(db)).toBeUndefined();
   });
 });
