@@ -72,7 +72,7 @@ async def entrypoint(ctx: JobContext) -> None:
         vad=silero.VAD.load(),
         turn_handling={
             "turn_detection": "vad",
-            "endpointing": {"mode": "dynamic", "min_delay": 0.8},
+            "endpointing": {"mode": "dynamic", "min_delay": 0.5},
             "interruption": {"min_duration": 0.8, "min_words": 2},
         },
     )
@@ -87,7 +87,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.add_shutdown_callback(report)
     await session.start(agent=Agent(instructions=f"{briefing}\n\n{CALL_RULES}"), room=ctx.room)
-    await session.generate_reply(instructions="Greet the owner briefly and start the call.")
+    await session.generate_reply(
+        instructions="Greet the owner briefly and start the call.", allow_interruptions=False
+    )
 
 
 if __name__ == "__main__":
