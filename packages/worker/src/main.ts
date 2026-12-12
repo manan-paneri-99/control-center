@@ -33,15 +33,12 @@ import { buildConnector, REGISTRY } from "./connectors";
 import { createHeartbeat } from "./heartbeat";
 import { deliverPending, handleFeedbackAction } from "./notify";
 import {
-  ASK_MODEL,
-  BRIEFING_MODEL,
   CALL_API_PORT,
   CALL_SLOTS,
   createModelRegistry,
   DB_PATH,
   MEMORY_DIR,
   TIME_ZONE,
-  TRIAGE_MODEL,
 } from "./runtime";
 import { createScheduler, type Job } from "./scheduler";
 import { createSyncRunner, watchRenewalJob } from "./sync";
@@ -73,7 +70,7 @@ const stopTracing = startTracing(config.langfuse);
 mkdirSync(dirname(DB_PATH), { recursive: true });
 const db = openDb(DB_PATH);
 ensureMemoryFiles(MEMORY_DIR);
-const models = createModelRegistry();
+const { models, roles } = createModelRegistry(process.env);
 
 const channel = createTelegramChannel(new Bot(config.telegramBotToken), config.telegramOwnerChatId);
 const send = (text: string, buttons?: Button[]) =>
@@ -100,7 +97,7 @@ const calls = createCalls({
   timeZone: TIME_ZONE,
   brief: async (kind, now) => {
     const previous = lastCompletedCall(db, new Date(now.getTime() - 16 * HOUR));
-    const { briefing } = await writeBriefing(models, BRIEFING_MODEL, {
+    const { briefing } = await writeBriefing(models, roles.briefing, {
       kind,
       now,
       timeZone: TIME_ZONE,
@@ -139,7 +136,7 @@ channel.onReply(
   createCommandHandler({
     ask: (question) =>
       promptTraced(
-        createAgent(models, ASK_MODEL, "You are Jarvis. Answer briefly."),
+        createAgent(models, roles.ask, "You are Jarvis. Answer briefly."),
         "ask",
         question,
       ),
@@ -181,7 +178,7 @@ const triageNow = createTriageJob({
   describe,
   notify: (text) => send(text),
   loadMemory: () => loadMemory(MEMORY_DIR),
-  triage: (event, memory) => triageEvent(models, TRIAGE_MODEL, event, { memory }),
+  triage: (event, memory) => triageEvent(models, roles.triage, event, { memory }),
 });
 
 async function tracked(name: string, run: () => Promise<unknown>): Promise<void> {

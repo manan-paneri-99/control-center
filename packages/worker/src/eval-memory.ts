@@ -2,14 +2,14 @@ import { startTracing, triageEvent } from "@jarvis/agents";
 import { loadConfig } from "@jarvis/core";
 import { loadMemory } from "@jarvis/memory";
 import { compareExperiment, openDb, recentEvents, recordExperiment } from "@jarvis/store";
-import { createModelRegistry, DB_PATH, MEMORY_DIR, TRIAGE_MODEL } from "./runtime";
+import { createModelRegistry, DB_PATH, MEMORY_DIR } from "./runtime";
 
 const LIMIT = Number(process.argv[2] ?? 20);
 
 const config = loadConfig(process.env);
 const stopTracing = startTracing(config.langfuse);
 const db = openDb(DB_PATH);
-const models = createModelRegistry();
+const { models, roles } = createModelRegistry(process.env);
 
 const memory = loadMemory(MEMORY_DIR);
 const events = recentEvents(db, LIMIT);
@@ -26,7 +26,7 @@ const variants = [
 ];
 for (const event of events) {
   for (const variant of variants) {
-    const result = await triageEvent(models, TRIAGE_MODEL, event, {
+    const result = await triageEvent(models, roles.triage, event, {
       memory: variant.lines,
       now: new Date(event.occurredAt.getTime() + 60_000),
       traceName: `eval:triage:${variant.name}`,

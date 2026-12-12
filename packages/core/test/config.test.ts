@@ -4,7 +4,6 @@ import { loadConfig, requireEnv } from "../src/config";
 const full = {
   TELEGRAM_BOT_TOKEN: "t",
   TELEGRAM_OWNER_CHAT_ID: "42",
-  ANTHROPIC_API_KEY: "a",
   LANGFUSE_PUBLIC_KEY: "pk",
   LANGFUSE_SECRET_KEY: "sk",
   LANGFUSE_BASE_URL: "https://cloud.langfuse.com",
@@ -29,8 +28,8 @@ describe("loadConfig", () => {
 
   it("names every missing or empty variable", () => {
     expect(() =>
-      loadConfig({ ...full, ANTHROPIC_API_KEY: "", LANGFUSE_SECRET_KEY: undefined }),
-    ).toThrow("Missing environment variables: ANTHROPIC_API_KEY, LANGFUSE_SECRET_KEY");
+      loadConfig({ ...full, TELEGRAM_BOT_TOKEN: "", LANGFUSE_SECRET_KEY: undefined }),
+    ).toThrow("Missing environment variables: TELEGRAM_BOT_TOKEN, LANGFUSE_SECRET_KEY");
   });
 
   it("requireEnv returns the named variables or names the missing ones", () => {
