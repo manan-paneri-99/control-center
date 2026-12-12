@@ -43,9 +43,9 @@ describe("scheduler", () => {
     expect(runs).toBe(2);
   });
 
-  it("reports a failing job and keeps scheduling it", async () => {
+  it("reports a failing job and backs off, doubling up to 30 minutes", async () => {
     const c = clock(0);
-    const errors: string[] = [];
+    const errors: number[] = [];
     const scheduler = createScheduler(
       [
         {
@@ -56,11 +56,60 @@ describe("scheduler", () => {
           },
         },
       ],
-      { now: c.now, onError: (job) => errors.push(job) },
+      { now: c.now, onError: () => errors.push(c.now() / MINUTE) },
+    );
+    for (let i = 0; i < 120; i++) {
+      await scheduler.tick();
+      c.advance(MINUTE);
+    }
+    expect(errors).toEqual([0, 2, 6, 14, 30, 60, 90]);
+  });
+
+  it("returns to the normal interval after a success", async () => {
+    const c = clock(0);
+    const runs: number[] = [];
+    let fail = true;
+    const scheduler = createScheduler(
+      [
+        {
+          name: "flaky",
+          everyMs: MINUTE,
+          run: async () => {
+            runs.push(c.now() / MINUTE);
+            if (fail) throw new Error("x");
+          },
+        },
+      ],
+      { now: c.now, onError: () => {} },
     );
     await scheduler.tick();
-    c.advance(MINUTE);
+    fail = false;
+    for (let i = 0; i < 4; i++) {
+      c.advance(MINUTE);
+      await scheduler.tick();
+    }
+    expect(runs).toEqual([0, 2, 3, 4]);
+  });
+
+  it("does not back off past the interval of a slow job", async () => {
+    const c = clock(0);
+    const runs: number[] = [];
+    const scheduler = createScheduler(
+      [
+        {
+          name: "daily",
+          everyMs: 24 * HOUR,
+          run: async () => {
+            runs.push(c.now() / HOUR);
+            throw new Error("x");
+          },
+        },
+      ],
+      { now: c.now, onError: () => {} },
+    );
     await scheduler.tick();
-    expect(errors).toEqual(["boom", "boom"]);
+    c.advance(24 * HOUR);
+    await scheduler.tick();
+    expect(runs).toEqual([0, 24]);
   });
 });

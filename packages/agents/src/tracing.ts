@@ -50,6 +50,12 @@ export async function promptTraced(
   }
 
   const last = agent.state.messages.findLast((m) => m.role === "assistant");
+  if (last?.role === "assistant" && last.stopReason === "error") {
+    const message = last.errorMessage ?? "model request failed";
+    root.update({ level: "ERROR", statusMessage: message });
+    root.end();
+    throw new Error(message);
+  }
   const text = last?.role === "assistant" ? textOf(last) : "";
   root.update({ output: text });
   root.end();

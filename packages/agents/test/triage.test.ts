@@ -123,6 +123,21 @@ describe("triageEvent", () => {
     expect(result.decision.remindAt).toEqual(new Date("2026-11-23T09:00:00Z"));
   });
 
+  it("makes the model retry when remind_at is not in the future", async () => {
+    const { models, ref, faux } = setup([
+      call({
+        urgency: "normal",
+        action: "remind_at",
+        remind_at: "2026-11-22T09:00:00Z",
+        reason: "x",
+      }),
+      call({ urgency: "normal", action: "brief", reason: "Deadline has passed." }),
+    ]);
+    const result = await triageEvent(models, ref, email(), { now });
+    expect(faux.state.callCount).toBe(2);
+    expect(result.decision).toMatchObject({ action: "brief", remindAt: undefined });
+  });
+
   it("fails when the model answers without calling the tool", async () => {
     const { models, ref } = setup([fauxAssistantMessage(fauxText("Looks urgent!"))]);
     await expect(triageEvent(models, ref, email(), { now })).rejects.toThrow(

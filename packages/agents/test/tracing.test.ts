@@ -35,6 +35,24 @@ describe("promptTraced", () => {
     expect(generation?.parentSpanContext?.spanId).toBe(root?.spanContext().spanId);
   });
 
+  it("throws the provider error when the model request fails", async () => {
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    faux.setResponses([
+      fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: "Your credit balance is too low",
+      }),
+    ]);
+    const model = faux.getModel();
+    const agent = createAgent(models, { provider: model.provider, modelId: model.id }, "x");
+
+    await expect(promptTraced(agent, "fails", "ping")).rejects.toThrow(
+      "Your credit balance is too low",
+    );
+  });
+
   it("rejects an unknown model", () => {
     expect(() =>
       createAgent(createModels(), { provider: "anthropic", modelId: "nope" }, "x"),

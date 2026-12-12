@@ -90,6 +90,11 @@ export async function triageEvent(
       if (params.action === "remind_at" && (!remindAt || Number.isNaN(remindAt.getTime()))) {
         throw new Error("remind_at must be a valid ISO 8601 timestamp when action is remind_at");
       }
+      if (params.action === "remind_at" && remindAt && remindAt <= now) {
+        throw new Error(
+          `remind_at must be after the current time (${now.toISOString()}). If the moment has passed, use brief.`,
+        );
+      }
       const unknown = params.memory_used.filter((id) => !memoryById.has(id));
       if (unknown.length > 0) {
         throw new Error(
