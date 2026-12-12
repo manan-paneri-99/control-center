@@ -13,6 +13,7 @@ const REVIEW: CallReview = {
   decisions: ["Prep for the interview from 2:15 to 2:45."],
   memory: [{ file: "procedural", text: "Prefers 30-minute prep blocks" }],
   summary: "Planned interview prep.",
+  resolved: [],
 };
 
 function setup(review: (input: ReviewInput) => Promise<{ review: CallReview; traceId: string }>) {
@@ -25,14 +26,22 @@ function setup(review: (input: ReviewInput) => Promise<{ review: CallReview; tra
   });
   recordCallTranscript(db, callId, [{ role: "user", text: "Yes, 2:15." }], [], ended);
   const memoryDir = mkdtempSync(join(tmpdir(), "jarvis-review-"));
-  const run = createReviewJob({ db, memoryDir, timeZone: "Asia/Kolkata", loadMemory, review });
-  return { db, callId, memoryDir, run };
+  const notices: string[] = [];
+  const run = createReviewJob({
+    db,
+    memoryDir,
+    timeZone: "Asia/Kolkata",
+    loadMemory,
+    review,
+    notify: async (text) => notices.push(text),
+  });
+  return { db, callId, memoryDir, run, notices };
 }
 
 describe("review job", () => {
   it("stores decisions and memory proposals, marks the call reviewed and writes the day's episode", async () => {
     const inputs: ReviewInput[] = [];
-    const { db, memoryDir, run } = setup(async (input) => {
+    const { db, memoryDir, run, notices } = setup(async (input) => {
       inputs.push(input);
       return { review: REVIEW, traceId: "t1" };
     });
@@ -46,7 +55,9 @@ describe("review job", () => {
       endedAt: ended,
       memory: MEMORY,
       transcript: [{ role: "user", text: "Yes, 2:15." }],
+      openDecisions: [],
     });
+    expect(notices).toEqual([]);
     expect(unreviewedCalls(db)).toEqual([]);
     const rows = db.prepare("SELECT kind, text, status FROM decisions ORDER BY id").all();
     expect(rows.map((r) => [r.kind, r.text, r.status])).toEqual([
@@ -75,6 +86,48 @@ describe("review job", () => {
       ["read", "procedural", "review"],
       ["write", "episodes/2026-12-13.md", "review"],
     ]);
+  });
+
+  it("closes unanswered decisions that came up, tells the owner, and logs them in the episode", async () => {
+    let round = 0;
+    const inputs: ReviewInput[] = [];
+    const { db, memoryDir, run, notices } = setup(async (input) => {
+      inputs.push(input);
+      round++;
+      if (round === 1) return { review: REVIEW, traceId: "t1" };
+      const [prep] = input.openDecisions;
+      return {
+        review: {
+          decisions: [],
+          memory: [],
+          summary: "Checked the plan.",
+          resolved: [
+            { id: prep?.id as number, outcome: "changed", text: "Prep from 2:30 to 3:00." },
+          ],
+        },
+        traceId: "t2",
+      };
+    });
+    await run();
+    const next = createCall(db, {
+      kind: "adhoc",
+      localDate: "2026-12-13",
+      scheduledAt: ended,
+      status: "link_sent",
+    });
+    recordCallTranscript(db, next, [{ role: "user", text: "Make it 2:30." }], [], ended);
+
+    await run();
+
+    expect(inputs[1]?.openDecisions.map((d) => d.text)).toEqual([
+      "Prep for the interview from 2:15 to 2:45.",
+    ]);
+    expect(notices).toEqual(["Closed in this conversation:\n✏️ Prep from 2:30 to 3:00."]);
+    expect(readFileSync(join(memoryDir, "episodes", "2026-12-13.md"), "utf8")).toContain(
+      "Closed earlier decisions:\n- ✏️ Prep from 2:30 to 3:00.",
+    );
+    const row = db.prepare("SELECT text, status FROM decisions WHERE kind = 'decision'").get();
+    expect([row?.text, row?.status]).toEqual(["Prep from 2:30 to 3:00.", "edited"]);
   });
 
   it("leaves the call unreviewed when the review fails, so the next run retries", async () => {

@@ -42,13 +42,14 @@ describe("decisions store", () => {
 
   it("stores the review and marks the call reviewed together", () => {
     const { db, done } = setup();
-    const ids = recordReview(
+    const { ids } = recordReview(
       db,
       done,
       [
         { kind: "decision", text: "Prep at 2:15." },
         { kind: "semantic", text: "Has an interview on Monday" },
       ],
+      [],
       "t1",
     );
     expect(ids).toHaveLength(2);
@@ -70,6 +71,7 @@ describe("decisions store", () => {
           { kind: "decision", text: "ok" },
           { kind: "bogus" as "decision", text: "x" },
         ],
+        [],
         "t",
       ),
     ).toThrow();
@@ -79,7 +81,9 @@ describe("decisions store", () => {
 
   it("open decisions are unanswered decisions only, not memory proposals or answered ones", () => {
     const { db, done } = setup();
-    const [kept, confirmed] = recordReview(
+    const {
+      ids: [kept, confirmed],
+    } = recordReview(
       db,
       done,
       [
@@ -87,6 +91,7 @@ describe("decisions store", () => {
         { kind: "decision", text: "Call Sumit." },
         { kind: "procedural", text: "No calls before 9" },
       ],
+      [],
       "t",
       ended,
     );
@@ -105,8 +110,9 @@ describe("decisions store", () => {
         { kind: "decision", text: "Prep at 2:15." },
         { kind: "semantic", text: "Has an interview" },
       ],
+      [],
       "t",
-    ) as [number, number];
+    ).ids as [number, number];
     expect(unsentDecisions(db)).toEqual([
       { id: a, kind: "decision", text: "Prep at 2:15." },
       { id: b, kind: "semantic", text: "Has an interview" },
@@ -127,8 +133,9 @@ describe("decisions store", () => {
         { kind: "decision", text: "Prep at 2:15." },
         { kind: "decision", text: "Call Sumit." },
       ],
+      [],
       "t",
-    ) as [number, number];
+    ).ids as [number, number];
     const status = (id: number) =>
       db.prepare("SELECT status, answered_at FROM decisions WHERE id = ?").get(id);
 
@@ -155,5 +162,56 @@ describe("decisions store", () => {
     });
     expect(status(b)).toEqual({ status: "edited", answered_at: ended.toISOString() });
     expect(cancelEdit(db)).toBeUndefined();
+  });
+
+  it("closes earlier decisions that are still unanswered, in the same transaction", () => {
+    const { db, done } = setup();
+    const [kept, changed, dropped, answered, memory] = recordReview(
+      db,
+      done,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "decision", text: "Call Sumit." },
+        { kind: "decision", text: "Book a cab." },
+        { kind: "decision", text: "Gym at 7." },
+        { kind: "semantic", text: "Has a dog" },
+      ],
+      [],
+      "t",
+    ).ids as [number, number, number, number, number];
+    answerDecision(db, answered, "rejected");
+
+    const next = createCall(db, {
+      kind: "adhoc",
+      localDate: "2026-12-14",
+      scheduledAt: ended,
+      status: "link_sent",
+    });
+    recordCallTranscript(db, next, [{ role: "user", text: "yes" }], [], ended);
+    const { closed } = recordReview(
+      db,
+      next,
+      [],
+      [
+        { id: kept, status: "confirmed" },
+        { id: changed, status: "edited", text: "Call Sumit on Friday." },
+        { id: dropped, status: "rejected" },
+        { id: answered, status: "confirmed" },
+        { id: memory, status: "confirmed" },
+      ],
+      "t2",
+      ended,
+    );
+
+    expect(closed.map((c) => c.id)).toEqual([kept, changed, dropped]);
+    const rows = db.prepare("SELECT text, status, answered_at FROM decisions ORDER BY id").all();
+    expect(rows.map((r) => [r.text, r.status, r.answered_at !== null])).toEqual([
+      ["Prep at 2:15.", "confirmed", true],
+      ["Call Sumit on Friday.", "edited", true],
+      ["Book a cab.", "rejected", true],
+      ["Gym at 7.", "rejected", true],
+      ["Has a dog", "proposed", false],
+    ]);
+    expect(openDecisions(db)).toEqual([]);
   });
 });

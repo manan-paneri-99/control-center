@@ -22,6 +22,7 @@ const input = {
     { role: "assistant" as const, text: "Shall we block prep for the interview?" },
     { role: "user" as const, text: "Yes, 2:15 to 2:45 tomorrow." },
   ],
+  openDecisions: [{ id: 4, text: "Call Sumit." }],
 };
 
 function setup(responses: Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0]) {
@@ -34,7 +35,15 @@ function setup(responses: Parameters<ReturnType<typeof fauxProvider>["setRespons
 }
 
 const call = (args: Record<string, unknown>) =>
-  fauxAssistantMessage(fauxToolCall("record_review", { memory: [], summary: "s", ...args }));
+  fauxAssistantMessage(
+    fauxToolCall("record_review", {
+      decisions: [],
+      memory: [],
+      summary: "s",
+      resolved: [],
+      ...args,
+    }),
+  );
 
 describe("reviewCall", () => {
   it("returns what the model records and shows it the transcript and memory", async () => {
@@ -46,6 +55,7 @@ describe("reviewCall", () => {
           decisions: ["Prep for the interview from 2:15 to 2:45."],
           memory: [{ file: "procedural", text: "Prefers prep blocks of 30 minutes" }],
           summary: "Planned interview prep.",
+          resolved: [{ id: 4, outcome: "dropped" }],
         });
       },
     ]);
@@ -56,10 +66,12 @@ describe("reviewCall", () => {
       decisions: ["Prep for the interview from 2:15 to 2:45."],
       memory: [{ file: "procedural", text: "Prefers prep blocks of 30 minutes" }],
       summary: "Planned interview prep.",
+      resolved: [{ id: 4, outcome: "dropped" }],
     });
     expect(traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(seen).toContain("Owner: Yes, 2:15 to 2:45 tomorrow.");
     expect(seen).toContain("(semantic) Sumit is a close friend");
+    expect(seen).toContain("- [4] Call Sumit.");
   });
 
   it("makes the model retry when it records more than 5 decisions", async () => {
@@ -70,6 +82,17 @@ describe("reviewCall", () => {
     const { review } = await reviewCall(models, ref, input);
     expect(faux.state.callCount).toBe(2);
     expect(review.decisions).toEqual(["a"]);
+  });
+
+  it("makes the model retry on an unknown decision id or a change without new text", async () => {
+    const { models, ref, faux } = setup([
+      call({ resolved: [{ id: 99, outcome: "kept" }] }),
+      call({ resolved: [{ id: 4, outcome: "changed" }] }),
+      call({ resolved: [{ id: 4, outcome: "changed", text: "Call Sumit on Friday." }] }),
+    ]);
+    const { review } = await reviewCall(models, ref, input);
+    expect(faux.state.callCount).toBe(3);
+    expect(review.resolved).toEqual([{ id: 4, outcome: "changed", text: "Call Sumit on Friday." }]);
   });
 
   it("fails when the model answers without calling the tool", async () => {

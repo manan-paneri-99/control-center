@@ -40,15 +40,31 @@ export function unreviewedCalls(db: DatabaseSync): ReviewableCall[] {
     }));
 }
 
+/** How a later conversation settled an unanswered decision. */
+export interface Closure {
+  id: number;
+  status: "confirmed" | "edited" | "rejected";
+  text?: string;
+}
+
+/**
+ * Stores a review's new items, closes earlier decisions that are still unanswered, and marks the
+ * call reviewed, in one transaction. Returns the new item ids and the closures actually applied.
+ */
 export function recordReview(
   db: DatabaseSync,
   callId: number,
   items: ReviewItem[],
+  closures: Closure[],
   traceId: string | undefined,
   now = new Date(),
-): number[] {
+): { ids: number[]; closed: Closure[] } {
   const insert = db.prepare(
     "INSERT INTO decisions (call_id, kind, text, trace_id, created_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  const close = db.prepare(
+    `UPDATE decisions SET status = ?, text = COALESCE(?, text), answered_at = ?
+     WHERE id = ? AND kind = 'decision' AND status = 'proposed'`,
   );
   db.exec("BEGIN");
   try {
@@ -58,9 +74,12 @@ export function recordReview(
           .lastInsertRowid,
       ),
     );
+    const closed = closures.filter(
+      (c) => close.run(c.status, c.text ?? null, now.toISOString(), c.id).changes > 0,
+    );
     db.prepare("UPDATE calls SET reviewed_at = ? WHERE id = ?").run(now.toISOString(), callId);
     db.exec("COMMIT");
-    return ids;
+    return { ids, closed };
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;

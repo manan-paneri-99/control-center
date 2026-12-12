@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { CallReview, ReviewInput } from "@jarvis/agents";
+import type { CallReview, Resolution, ReviewInput } from "@jarvis/agents";
 import type { MemoryFile, MemoryLine } from "@jarvis/core";
 import {
   appendEpisode,
@@ -9,7 +9,9 @@ import {
   rememberRule,
 } from "@jarvis/memory";
 import {
+  type Closure,
   logMemoryOp,
+  openDecisions,
   type ProposedItem,
   type ReviewableCall,
   recordReview,
@@ -18,12 +20,20 @@ import {
 
 const MEMORY_FILES: MemoryFile[] = ["semantic", "procedural"];
 
+const STATUS: Record<Resolution["outcome"], Closure["status"]> = {
+  kept: "confirmed",
+  changed: "edited",
+  dropped: "rejected",
+};
+const MARK: Record<Closure["status"], string> = { confirmed: "✅", edited: "✏️", rejected: "❌" };
+
 export function createReviewJob(deps: {
   db: DatabaseSync;
   memoryDir: string;
   timeZone: string;
   loadMemory(): MemorySnapshot;
   review(input: ReviewInput): Promise<{ review: CallReview; traceId: string }>;
+  notify(text: string): Promise<unknown>;
 }) {
   return async function run(): Promise<void> {
     for (const call of unreviewedCalls(deps.db)) {
@@ -37,26 +47,36 @@ export function createReviewJob(deps: {
           byComponent: "review",
         });
       }
+      const open = openDecisions(deps.db);
       const { review, traceId } = await deps.review({
         kind: call.kind,
         endedAt: call.endedAt,
         timeZone: deps.timeZone,
         memory: memory.lines,
         transcript: call.transcript,
+        openDecisions: open.map((d) => ({ id: d.id, text: d.text })),
       });
-      recordReview(
+      const { closed } = recordReview(
         deps.db,
         call.id,
         [
           ...review.decisions.map((text) => ({ kind: "decision" as const, text })),
           ...review.memory.map((m) => ({ kind: m.file, text: m.text })),
         ],
+        review.resolved.map((r) => ({
+          id: r.id,
+          status: STATUS[r.outcome],
+          text: r.outcome === "changed" ? r.text : undefined,
+        })),
         traceId,
+      );
+      const closedLines = closed.map(
+        (c) => `${MARK[c.status]} ${c.text ?? open.find((d) => d.id === c.id)?.text}`,
       );
       const file = appendEpisode(
         deps.memoryDir,
         call.localDate,
-        episode(call, review, deps.timeZone),
+        episode(call, review, closedLines, deps.timeZone),
       );
       logMemoryOp(deps.db, {
         op: "write",
@@ -66,6 +86,9 @@ export function createReviewJob(deps: {
         byComponent: "review",
         traceId,
       });
+      if (closedLines.length > 0) {
+        await deps.notify(`Closed in this conversation:\n${closedLines.join("\n")}`);
+      }
     }
   };
 }
@@ -92,7 +115,12 @@ export function applyMemoryProposal(
   return line;
 }
 
-function episode(call: ReviewableCall, review: CallReview, timeZone: string): string {
+function episode(
+  call: ReviewableCall,
+  review: CallReview,
+  closedLines: string[],
+  timeZone: string,
+): string {
   const time = call.endedAt.toLocaleTimeString("en-GB", {
     timeZone,
     hour: "2-digit",
@@ -108,6 +136,7 @@ function episode(call: ReviewableCall, review: CallReview, timeZone: string): st
     "Proposed decisions:",
     list(review.decisions),
     "",
+    ...(closedLines.length ? ["Closed earlier decisions:", list(closedLines), ""] : []),
     "Proposed memory:",
     list(review.memory.map((m) => `(${m.file}) ${m.text}`)),
   ].join("\n");

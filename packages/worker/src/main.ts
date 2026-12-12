@@ -209,6 +209,7 @@ const reviewCalls = createReviewJob({
   timeZone: TIME_ZONE,
   loadMemory: () => loadMemory(MEMORY_DIR),
   review: (input) => reviewCall(models, roles.review, input),
+  notify: (text) => send(text),
 });
 
 async function tracked(name: string, run: () => Promise<unknown>): Promise<void> {

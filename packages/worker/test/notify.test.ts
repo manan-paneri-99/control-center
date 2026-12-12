@@ -124,8 +124,9 @@ describe("decision approval", () => {
         { kind: "decision", text: "Prep at 2:15." },
         { kind: "procedural", text: "Prefers 30-minute prep blocks" },
       ],
+      [],
       "t",
-    ) as [number, number];
+    ).ids as [number, number];
     return { db, decision, memory };
   }
 
