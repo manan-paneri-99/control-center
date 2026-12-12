@@ -23,6 +23,7 @@ import {
   lastEventReceivedAt,
   logMemoryOp,
   openDb,
+  openDecisions,
   recentNotices,
   triageStats,
   type Via,
@@ -119,6 +120,7 @@ const calls = createCalls({
           reason: n.reason,
           details: describe(n.event.source, n.event.payload),
         })),
+      openDecisions: openDecisions(db),
       previousCall: previous && {
         kind: previous.kind,
         transcript: previous.transcript

@@ -27,6 +27,8 @@ export interface BriefingInput {
   items: BriefingItem[];
   calendar: BriefingMeeting[];
   previousCall?: { kind: string; transcript: string };
+  /** Decisions from earlier calls the owner has not answered on Telegram. */
+  openDecisions?: { text: string; createdAt: Date }[];
 }
 
 export function briefingMessage(input: BriefingInput): string {
@@ -60,6 +62,16 @@ export function briefingMessage(input: BriefingInput): string {
     "",
     "Triaged items from the last 24 hours:",
     items,
+    ...(input.openDecisions?.length
+      ? [
+          "",
+          "Unanswered decisions from earlier calls:",
+          ...input.openDecisions.map(
+            (d) =>
+              `- (${time(d.createdAt.toISOString(), { day: "numeric", month: "short" })}) ${d.text}`,
+          ),
+        ]
+      : []),
     ...(input.previousCall
       ? ["", `Earlier ${input.previousCall.kind} call transcript:`, input.previousCall.transcript]
       : []),

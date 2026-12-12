@@ -16,6 +16,8 @@ Every call:
 - If the owner mentions work Jarvis has no item for, ask one short question to make it trackable:
   what is the next step and by when.
 - If the audio was unclear, ask once to repeat. Never guess what was said.
+- Unanswered decisions from earlier calls were proposed but never confirmed or dropped. Raise each
+  once, briefly: is it still on, changed, or dropped? Do not raise anything else from earlier calls.
 - Confirm each decision in one sentence. End with a recap of the decisions and stop.
 
 By call type:

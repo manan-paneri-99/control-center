@@ -62,6 +62,22 @@ describe("briefing", () => {
     expect(message.endsWith("Earlier morning call transcript:\nyou: I'll prep at 3.")).toBe(true);
   });
 
+  it("lists unanswered decisions with the day they were proposed, only when there are any", () => {
+    const message = briefingMessage({
+      ...input,
+      openDecisions: [
+        {
+          text: "Prep for the interview from 2:15 to 2:45.",
+          createdAt: new Date("2026-11-22T15:30:00Z"),
+        },
+      ],
+    });
+    expect(message).toContain(
+      "\n\nUnanswered decisions from earlier calls:\n- (22 Nov) Prep for the interview from 2:15 to 2:45.",
+    );
+    expect(briefingMessage({ ...input, openDecisions: [] })).not.toContain("Unanswered");
+  });
+
   it("returns the model's instructions and trace id", async () => {
     const faux = fauxProvider();
     const models = createModels();
