@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallReview, ReviewInput } from "@jarvis/agents";
+import { ensureMemoryFiles, loadMemory as readMemory } from "@jarvis/memory";
 import { createCall, openDb, recordCallTranscript, unreviewedCalls } from "@jarvis/store";
 import { describe, expect, it } from "vitest";
-import { createReviewJob } from "../src/review";
+import { applyMemoryProposal, createReviewJob } from "../src/review";
 import { loadMemory, MEMORY } from "./fixtures";
 
 const ended = new Date("2026-12-13T15:30:00Z");
@@ -87,5 +88,33 @@ describe("review job", () => {
     fail = false;
     await run();
     expect(unreviewedCalls(db)).toEqual([]);
+  });
+});
+
+describe("applyMemoryProposal", () => {
+  it("writes accepted facts and rules once each, logs only real writes, and ignores decisions", () => {
+    const db = openDb(":memory:");
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-apply-"));
+    ensureMemoryFiles(dir);
+
+    expect(applyMemoryProposal(db, dir, { id: 1, kind: "decision", text: "Prep at 2:15." })).toBe(
+      undefined,
+    );
+    applyMemoryProposal(db, dir, { id: 2, kind: "semantic", text: "Has an interview on Monday" });
+    applyMemoryProposal(db, dir, { id: 3, kind: "procedural", text: "No calls before 9" });
+    applyMemoryProposal(db, dir, { id: 3, kind: "procedural", text: "No calls before 9" });
+
+    expect(readMemory(dir).lines.map((l) => [l.file, l.text])).toEqual([
+      ["semantic", "Has an interview on Monday"],
+      ["procedural", "No calls before 9"],
+    ]);
+    const ops = db
+      .prepare("SELECT op, file, excerpt, by_component FROM memory_ops ORDER BY id")
+      .all();
+    expect(ops.map((o) => [o.op, o.file, o.by_component])).toEqual([
+      ["write", "semantic", "telegram:decision"],
+      ["write", "procedural", "telegram:decision"],
+    ]);
+    expect(ops[0]?.excerpt).toMatch(/^\[[0-9a-f]{6}\] Has an interview on Monday \(decision 2\)$/);
   });
 });

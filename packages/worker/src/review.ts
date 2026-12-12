@@ -1,8 +1,20 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { CallReview, ReviewInput } from "@jarvis/agents";
-import type { MemoryFile } from "@jarvis/core";
-import { appendEpisode, type MemorySnapshot } from "@jarvis/memory";
-import { logMemoryOp, type ReviewableCall, recordReview, unreviewedCalls } from "@jarvis/store";
+import type { MemoryFile, MemoryLine } from "@jarvis/core";
+import {
+  appendEpisode,
+  loadMemory,
+  type MemorySnapshot,
+  remember,
+  rememberRule,
+} from "@jarvis/memory";
+import {
+  logMemoryOp,
+  type ProposedItem,
+  type ReviewableCall,
+  recordReview,
+  unreviewedCalls,
+} from "@jarvis/store";
 
 const MEMORY_FILES: MemoryFile[] = ["semantic", "procedural"];
 
@@ -56,6 +68,28 @@ export function createReviewJob(deps: {
       });
     }
   };
+}
+
+/** Writes an accepted memory proposal to its file; decisions need no write. */
+export function applyMemoryProposal(
+  db: DatabaseSync,
+  memoryDir: string,
+  item: ProposedItem,
+): MemoryLine | undefined {
+  if (item.kind === "decision") return undefined;
+  const before = loadMemory(memoryDir).version;
+  const line =
+    item.kind === "semantic" ? remember(memoryDir, item.text) : rememberRule(memoryDir, item.text);
+  const after = loadMemory(memoryDir).version;
+  if (after === before) return line;
+  logMemoryOp(db, {
+    op: "write",
+    file: line.file,
+    memoryVersion: after,
+    excerpt: `[${line.id}] ${line.text} (decision ${item.id})`,
+    byComponent: "telegram:decision",
+  });
+  return line;
 }
 
 function episode(call: ReviewableCall, review: CallReview, timeZone: string): string {

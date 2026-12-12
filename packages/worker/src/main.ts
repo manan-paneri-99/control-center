@@ -40,7 +40,7 @@ import {
   handleDecisionAction,
   handleFeedbackAction,
 } from "./notify";
-import { createReviewJob } from "./review";
+import { applyMemoryProposal, createReviewJob } from "./review";
 import {
   CALL_API_PORT,
   CALL_SLOTS,
@@ -163,14 +163,20 @@ channel.onReply(
     },
     why: (decisionId) => decisionMemory(db, decisionId),
     call: () => calls.callNow(),
-    applyEdit: (text) => applyEdit(db, text),
+    applyEdit: (text) => {
+      const item = applyEdit(db, text);
+      if (item) applyMemoryProposal(db, MEMORY_DIR, item);
+      return item;
+    },
     cancelEdit: () => cancelEdit(db),
   }),
 );
 channel.onAction(
   async ({ action }) =>
     handleFeedbackAction(db, action) ??
-    (await handleDecisionAction(db, action, send)) ??
+    (await handleDecisionAction(db, action, send, (item) =>
+      applyMemoryProposal(db, MEMORY_DIR, item),
+    )) ??
     (await calls.handleAction(action)),
 );
 

@@ -8,6 +8,7 @@ import {
   markDecisionSent,
   markReminderSent,
   type Notice,
+  type ProposedItem,
   pendingAlerts,
   recordFeedback,
   startEdit,
@@ -85,6 +86,7 @@ export async function handleDecisionAction(
   db: DatabaseSync,
   action: string,
   send: (text: string) => Promise<unknown>,
+  onAccepted: (item: ProposedItem) => void,
 ): Promise<ActionResult | undefined> {
   const match = /^dec:(\d+):(ok|edit|no)$/.exec(action);
   if (!match) return undefined;
@@ -98,6 +100,7 @@ export async function handleDecisionAction(
   }
   const item = answerDecision(db, id, choice === "ok" ? "confirmed" : "rejected");
   if (!item) return { toast: "Not found." };
+  if (choice === "ok") onAccepted(item);
   return {
     toast: choice === "ok" ? "Confirmed." : "Dropped.",
     buttons: decisionButtons(id, choice),

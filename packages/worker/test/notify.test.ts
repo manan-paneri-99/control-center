@@ -155,28 +155,36 @@ describe("decision approval", () => {
     expect(ids.map((r) => r.telegram_msg_id)).toEqual([101, 102]);
   });
 
-  it("records ✅ and ❌ taps and marks the chosen button", async () => {
+  it("records ✅ and ❌ taps, marks the chosen button, and hands only ✅ items on", async () => {
     const { db, decision, memory } = reviewed();
     const send = async () => {};
+    const accepted: number[] = [];
+    const onAccepted = (item: { id: number }) => void accepted.push(item.id);
 
-    const ok = await handleDecisionAction(db, `dec:${decision}:ok`, send);
-    const no = await handleDecisionAction(db, `dec:${memory}:no`, send);
+    const ok = await handleDecisionAction(db, `dec:${decision}:ok`, send, onAccepted);
+    const no = await handleDecisionAction(db, `dec:${memory}:no`, send, onAccepted);
 
     expect(ok?.toast).toBe("Confirmed.");
     expect(ok?.buttons?.map((b) => b.label)).toEqual(["✅ ✓", "✏️", "❌"]);
     expect(no?.toast).toBe("Dropped.");
     const rows = db.prepare("SELECT status FROM decisions ORDER BY id").all();
     expect(rows.map((r) => r.status)).toEqual(["confirmed", "rejected"]);
-    expect(await handleDecisionAction(db, "dec:999:ok", send)).toEqual({ toast: "Not found." });
-    expect(await handleDecisionAction(db, "fb:1:up", send)).toBeUndefined();
+    expect(accepted).toEqual([decision]);
+    expect(await handleDecisionAction(db, "dec:999:ok", send, onAccepted)).toEqual({
+      toast: "Not found.",
+    });
+    expect(await handleDecisionAction(db, "fb:1:up", send, onAccepted)).toBeUndefined();
   });
 
   it("on ✏️ asks for the corrected text and waits for it", async () => {
     const { db, decision } = reviewed();
     const asked: string[] = [];
 
-    const result = await handleDecisionAction(db, `dec:${decision}:edit`, async (text) =>
-      asked.push(text),
+    const result = await handleDecisionAction(
+      db,
+      `dec:${decision}:edit`,
+      async (text) => asked.push(text),
+      () => {},
     );
 
     expect(result?.buttons?.map((b) => b.label)).toEqual(["✅", "✏️ ✓", "❌"]);
