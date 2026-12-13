@@ -48,14 +48,15 @@ export interface Closure {
 }
 
 /**
- * Stores a review's new items, closes earlier decisions that are still unanswered, and marks the
- * call reviewed, in one transaction. Returns the new item ids and the closures actually applied.
+ * Stores a review's new items and summary, closes earlier decisions that are still unanswered, and
+ * marks the call reviewed, in one transaction. Returns the new item ids and the closures applied.
  */
 export function recordReview(
   db: DatabaseSync,
   callId: number,
   items: ReviewItem[],
   closures: Closure[],
+  summary: string,
   traceId: string | undefined,
   now = new Date(),
 ): { ids: number[]; closed: Closure[] } {
@@ -77,7 +78,11 @@ export function recordReview(
     const closed = closures.filter(
       (c) => close.run(c.status, c.text ?? null, now.toISOString(), c.id).changes > 0,
     );
-    db.prepare("UPDATE calls SET reviewed_at = ? WHERE id = ?").run(now.toISOString(), callId);
+    db.prepare("UPDATE calls SET reviewed_at = ?, summary = ? WHERE id = ?").run(
+      now.toISOString(),
+      summary,
+      callId,
+    );
     db.exec("COMMIT");
     return { ids, closed };
   } catch (err) {
@@ -177,4 +182,38 @@ export function openDecisions(db: DatabaseSync): OpenDecision[] {
       text: row.text as string,
       createdAt: new Date(row.created_at as string),
     }));
+}
+
+export interface ReviewedCall {
+  kind: CallKind;
+  summary: string | undefined;
+  decisions: { text: string; status: string }[];
+}
+
+/** The most recent reviewed call that ended since a time: its summary and decisions with status. */
+export function lastReviewedCall(db: DatabaseSync, since: Date): ReviewedCall | undefined {
+  const row = db
+    .prepare(
+      `SELECT id, kind, summary FROM calls
+       WHERE reviewed_at IS NOT NULL AND ended_at >= ? ORDER BY ended_at DESC LIMIT 1`,
+    )
+    .get(since.toISOString());
+  if (!row) return undefined;
+  const decisions = db
+    .prepare(
+      `SELECT text, status FROM decisions WHERE call_id = ? AND kind = 'decision' ORDER BY id`,
+    )
+    .all(row.id as number)
+    .map((d) => ({
+      text: d.text as string,
+      status:
+        d.status === "proposed" || d.status === "awaiting_edit"
+          ? "unanswered"
+          : (d.status as string),
+    }));
+  return {
+    kind: row.kind as CallKind,
+    summary: (row.summary as string | null) ?? undefined,
+    decisions,
+  };
 }

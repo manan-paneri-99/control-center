@@ -19,8 +19,8 @@ import {
   cancelEdit,
   decisionMemory,
   getCursor,
-  lastCompletedCall,
   lastEventReceivedAt,
+  lastReviewedCall,
   logMemoryOp,
   openDb,
   openDecisions,
@@ -114,7 +114,7 @@ const calls = createCalls({
   slots: [...CALL_SLOTS],
   timeZone: TIME_ZONE,
   brief: async (kind, now) => {
-    const previous = lastCompletedCall(db, new Date(now.getTime() - 16 * HOUR));
+    const previousCall = lastReviewedCall(db, new Date(now.getTime() - 16 * HOUR));
     const { briefing } = await writeBriefing(models, roles.briefing, {
       kind,
       now,
@@ -129,12 +129,7 @@ const calls = createCalls({
           details: describe(n.event.source, n.event.payload),
         })),
       openDecisions: openDecisions(db),
-      previousCall: previous && {
-        kind: previous.kind,
-        transcript: previous.transcript
-          .map((l) => `${l.role === "user" ? "you" : "Jarvis"}: ${l.text}`)
-          .join("\n"),
-      },
+      previousCall,
     });
     return briefing;
   },

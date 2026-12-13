@@ -125,17 +125,3 @@ export function openCallSince(db: DatabaseSync, linkSentSince: Date): Call | und
 export function markCallMissed(db: DatabaseSync, id: number): void {
   db.prepare("UPDATE calls SET status = 'missed' WHERE id = ? AND status = 'link_sent'").run(id);
 }
-
-export function lastCompletedCall(
-  db: DatabaseSync,
-  since: Date,
-): { kind: CallKind; transcript: TranscriptLine[] } | undefined {
-  const row = db
-    .prepare(
-      `SELECT kind, transcript_json FROM calls
-       WHERE status = 'completed' AND ended_at >= ? ORDER BY ended_at DESC LIMIT 1`,
-    )
-    .get(since.toISOString());
-  if (!row) return undefined;
-  return { kind: row.kind as CallKind, transcript: JSON.parse(row.transcript_json as string) };
-}

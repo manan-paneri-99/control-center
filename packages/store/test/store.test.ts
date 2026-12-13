@@ -21,6 +21,7 @@ describe("store", () => {
       "004_calls.sql",
       "005_triage_failures.sql",
       "006_decisions.sql",
+      "007_call_summary.sql",
     ]);
   });
 

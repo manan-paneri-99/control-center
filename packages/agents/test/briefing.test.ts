@@ -53,13 +53,30 @@ describe("briefing", () => {
     expect(empty).toContain("Calendar, next 24 hours:\n(none)");
   });
 
-  it("adds the earlier call's transcript for the evening review", () => {
+  it("adds the earlier call's summary and decisions with their status for the evening review", () => {
     const message = briefingMessage({
       ...input,
       kind: "evening",
-      previousCall: { kind: "morning", transcript: "you: I'll prep at 3." },
+      previousCall: {
+        kind: "morning",
+        summary: "Planned the day.",
+        decisions: [
+          { text: "Prep at 3.", status: "confirmed" },
+          { text: "Scenarios on Telegram.", status: "rejected" },
+        ],
+      },
     });
-    expect(message.endsWith("Earlier morning call transcript:\nyou: I'll prep at 3.")).toBe(true);
+    expect(
+      message.endsWith(
+        "Earlier morning call:\nPlanned the day.\nIts decisions:\n- (confirmed) Prep at 3.\n- (rejected) Scenarios on Telegram.",
+      ),
+    ).toBe(true);
+    expect(
+      briefingMessage({
+        ...input,
+        previousCall: { kind: "adhoc", summary: undefined, decisions: [] },
+      }).endsWith("Earlier adhoc call:\n(no summary)\nIts decisions:\n(none)"),
+    ).toBe(true);
   });
 
   it("lists unanswered decisions with the day they were proposed, only when there are any", () => {

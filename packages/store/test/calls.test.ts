@@ -3,7 +3,6 @@ import {
   createCall,
   getCall,
   hasCall,
-  lastCompletedCall,
   markCallMissed,
   markCallStarted,
   recordCallTranscript,
@@ -84,25 +83,5 @@ describe("calls store", () => {
     markCallMissed(db, stale);
     expect(unjoinedCalls(db, at("2026-11-23T03:10:00Z"))).toEqual([]);
     expect(getCall(db, stale)?.status).toBe("missed");
-  });
-
-  it("returns the most recent completed call since a time", () => {
-    const db = openDb(":memory:");
-    const base = { scheduledAt: at("2026-11-23T03:00:00Z"), status: "link_sent" as const };
-    const morning = createCall(db, { ...base, kind: "morning", localDate: "2026-11-23" });
-    createCall(db, { ...base, kind: "adhoc", localDate: "2026-11-23" });
-    expect(lastCompletedCall(db, at("2026-11-23T00:00:00Z"))).toBeUndefined();
-    recordCallTranscript(
-      db,
-      morning,
-      [{ role: "user", text: "Prep at 3." }],
-      [],
-      at("2026-11-23T03:10:00Z"),
-    );
-    expect(lastCompletedCall(db, at("2026-11-23T00:00:00Z"))).toEqual({
-      kind: "morning",
-      transcript: [{ role: "user", text: "Prep at 3." }],
-    });
-    expect(lastCompletedCall(db, at("2026-11-23T04:00:00Z"))).toBeUndefined();
   });
 });

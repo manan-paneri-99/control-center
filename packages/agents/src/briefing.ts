@@ -26,7 +26,12 @@ export interface BriefingInput {
   memory: MemoryLine[];
   items: BriefingItem[];
   calendar: BriefingMeeting[];
-  previousCall?: { kind: string; transcript: string };
+  /** The latest reviewed call: its summary and its decisions with the owner's answers. */
+  previousCall?: {
+    kind: string;
+    summary: string | undefined;
+    decisions: { text: string; status: string }[];
+  };
   /** Decisions from earlier calls the owner has not answered on Telegram. */
   openDecisions?: { text: string; createdAt: Date }[];
 }
@@ -73,7 +78,15 @@ export function briefingMessage(input: BriefingInput): string {
         ]
       : []),
     ...(input.previousCall
-      ? ["", `Earlier ${input.previousCall.kind} call transcript:`, input.previousCall.transcript]
+      ? [
+          "",
+          `Earlier ${input.previousCall.kind} call:`,
+          input.previousCall.summary ?? "(no summary)",
+          "Its decisions:",
+          ...(input.previousCall.decisions.length
+            ? input.previousCall.decisions.map((d) => `- (${d.status}) ${d.text}`)
+            : ["(none)"]),
+        ]
       : []),
   ].join("\n");
 }

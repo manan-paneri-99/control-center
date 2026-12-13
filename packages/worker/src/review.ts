@@ -68,6 +68,7 @@ export function createReviewJob(deps: {
           status: STATUS[r.outcome],
           text: r.outcome === "changed" ? r.text : undefined,
         })),
+        review.summary,
         traceId,
       );
       const closedLines = closed.map(

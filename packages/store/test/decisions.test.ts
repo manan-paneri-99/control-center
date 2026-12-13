@@ -5,6 +5,7 @@ import {
   answerDecision,
   applyEdit,
   cancelEdit,
+  lastReviewedCall,
   markDecisionSent,
   openDecisions,
   recordReview,
@@ -50,6 +51,7 @@ describe("decisions store", () => {
         { kind: "semantic", text: "Has an interview on Monday" },
       ],
       [],
+      "Talked about prep.",
       "t1",
     );
     expect(ids).toHaveLength(2);
@@ -72,6 +74,7 @@ describe("decisions store", () => {
           { kind: "bogus" as "decision", text: "x" },
         ],
         [],
+        "Talked about prep.",
         "t",
       ),
     ).toThrow();
@@ -92,6 +95,7 @@ describe("decisions store", () => {
         { kind: "procedural", text: "No calls before 9" },
       ],
       [],
+      "Talked about prep.",
       "t",
       ended,
     );
@@ -111,6 +115,7 @@ describe("decisions store", () => {
         { kind: "semantic", text: "Has an interview" },
       ],
       [],
+      "Talked about prep.",
       "t",
     ).ids as [number, number];
     expect(unsentDecisions(db)).toEqual([
@@ -134,6 +139,7 @@ describe("decisions store", () => {
         { kind: "decision", text: "Call Sumit." },
       ],
       [],
+      "Talked about prep.",
       "t",
     ).ids as [number, number];
     const status = (id: number) =>
@@ -177,6 +183,7 @@ describe("decisions store", () => {
         { kind: "semantic", text: "Has a dog" },
       ],
       [],
+      "Talked about prep.",
       "t",
     ).ids as [number, number, number, number, number];
     answerDecision(db, answered, "rejected");
@@ -199,6 +206,7 @@ describe("decisions store", () => {
         { id: answered, status: "confirmed" },
         { id: memory, status: "confirmed" },
       ],
+      "Talked about prep.",
       "t2",
       ended,
     );
@@ -213,5 +221,36 @@ describe("decisions store", () => {
       ["Has a dog", "proposed", false],
     ]);
     expect(openDecisions(db)).toEqual([]);
+  });
+
+  it("returns the last reviewed call's summary and decisions with their status, not memory", () => {
+    const { db, done } = setup();
+    expect(lastReviewedCall(db, new Date("2026-12-13T00:00:00Z"))).toBeUndefined();
+    const [kept, dropped, open] = recordReview(
+      db,
+      done,
+      [
+        { kind: "decision", text: "Prep at 2:15." },
+        { kind: "decision", text: "Scenarios on Telegram." },
+        { kind: "decision", text: "Call Sumit." },
+        { kind: "semantic", text: "Has an interview on Monday" },
+      ],
+      [],
+      "Planned prep.",
+      "t",
+    ).ids as [number, number, number];
+    answerDecision(db, kept, "confirmed");
+    answerDecision(db, dropped, "rejected");
+    startEdit(db, open);
+    expect(lastReviewedCall(db, new Date("2026-12-13T00:00:00Z"))).toEqual({
+      kind: "evening",
+      summary: "Planned prep.",
+      decisions: [
+        { text: "Prep at 2:15.", status: "confirmed" },
+        { text: "Scenarios on Telegram.", status: "rejected" },
+        { text: "Call Sumit.", status: "unanswered" },
+      ],
+    });
+    expect(lastReviewedCall(db, new Date("2026-12-13T16:00:00Z"))).toBeUndefined();
   });
 });
