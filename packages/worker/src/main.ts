@@ -64,9 +64,17 @@ const redact = (text: string) =>
   text
     .replaceAll(config.telegramBotToken, "<telegram-token>")
     .replace(/bot\d+:[\w-]{30,}/g, "bot<redacted>");
+const stamp = () => new Date().toISOString();
+const rawLog = console.log;
+const rawWarn = console.warn;
 const rawError = console.error;
+console.log = (...args: unknown[]) => rawLog(stamp(), ...args);
+console.warn = (...args: unknown[]) => rawWarn(stamp(), ...args);
 console.error = (...args: unknown[]) =>
-  rawError(...args.map((a) => redact(typeof a === "string" ? a : inspect(a, { depth: 4 }))));
+  rawError(
+    stamp(),
+    ...args.map((a) => redact(typeof a === "string" ? a : inspect(a, { depth: 4 }))),
+  );
 process.on("uncaughtException", (err) => {
   console.error("uncaught exception", err);
   process.exit(1);

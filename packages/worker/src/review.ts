@@ -86,6 +86,9 @@ export function createReviewJob(deps: {
         byComponent: "review",
         traceId,
       });
+      console.log(
+        `call ${call.id} reviewed: ${review.decisions.length} decision(s), ${review.memory.length} memory proposal(s), ${closed.length} closed`,
+      );
       if (closedLines.length > 0) {
         await deps.notify(`Closed in this conversation:\n${closedLines.join("\n")}`);
       }

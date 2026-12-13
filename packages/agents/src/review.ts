@@ -6,7 +6,11 @@ import { Type } from "typebox";
 import { createAgent, type ModelRef } from "./agent";
 import { promptTraced } from "./tracing";
 
-const PROMPT = readFileSync(new URL("../prompts/review.md", import.meta.url), "utf8");
+export const DECISION_RULES = readFileSync(
+  new URL("../prompts/decisions.md", import.meta.url),
+  "utf8",
+);
+const PROMPT = `${readFileSync(new URL("../prompts/review.md", import.meta.url), "utf8")}\n${DECISION_RULES}`;
 
 const ReviewParams = Type.Object({
   decisions: Type.Array(Type.String(), { maxItems: 5 }),

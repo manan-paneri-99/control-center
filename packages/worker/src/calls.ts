@@ -1,6 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionResult, Button } from "@jarvis/core";
-import { type CallKind, createCall, hasCall, markCallMissed, unjoinedCalls } from "@jarvis/store";
+import {
+  type CallKind,
+  createCall,
+  hasCall,
+  markCallMissed,
+  openCallSince,
+  unjoinedCalls,
+} from "@jarvis/store";
 import { AccessToken, RoomAgentDispatch, RoomConfiguration } from "livekit-server-sdk";
 
 const MINUTE = 60_000;
@@ -66,6 +73,7 @@ const LABELS: Record<CallKind, string> = {
   evening: "🌙 Evening call",
   adhoc: "📞 Call",
 };
+const ALREADY_EXISTS = "A call link already exists.";
 const callNowButton: Button = { label: "📞 Call now", action: "call:now" };
 
 export function createCalls(deps: {
@@ -79,14 +87,17 @@ export function createCalls(deps: {
 }) {
   const now = deps.now ?? (() => new Date());
   const startedAt = now().getTime();
+  let preparing = false;
 
   async function start(kind: CallKind, scheduledAt: Date, localDate: string): Promise<void> {
+    const briefStart = now().getTime();
     const briefing = await deps.brief(kind, now());
     const id = createCall(
       deps.db,
       { kind, localDate, scheduledAt, status: "link_sent", briefing },
       now(),
     );
+    console.log(`call ${id} (${kind}): briefing took ${now().getTime() - briefStart} ms`);
     await deps.send(`${LABELS[kind]} is ready. The link works for 30 minutes.`, [
       { label: "📞 Join call", url: await deps.link(id) },
     ]);
@@ -102,6 +113,7 @@ export function createCalls(deps: {
       if (lateMs < 0 || scheduledAt.getTime() < startedAt - LATE_LIMIT_MS) continue;
       if (hasCall(deps.db, slot.kind, date)) continue;
       if (lateMs > LATE_LIMIT_MS) {
+        console.log(`${slot.kind} call missed: worker ran ${Math.round(lateMs / MINUTE)} min late`);
         createCall(
           deps.db,
           { kind: slot.kind, localDate: date, scheduledAt, status: "missed" },
@@ -114,18 +126,46 @@ export function createCalls(deps: {
     }
     for (const call of unjoinedCalls(deps.db, new Date(at.getTime() - JOIN_WINDOW_MS))) {
       markCallMissed(deps.db, call.id);
+      console.log(`call ${call.id} (${call.kind}) missed: link not opened in 30 min`);
       await deps.send(`Missed your ${call.kind} call. Call now?`, [callNowButton]);
     }
   }
 
+  function existingCall(): string | undefined {
+    if (preparing) return "being prepared";
+    const open = openCallSince(deps.db, new Date(now().getTime() - JOIN_WINDOW_MS));
+    return open ? `call ${open.id} is ${open.status}` : undefined;
+  }
+
+  async function prepareAdhoc(): Promise<void> {
+    preparing = true;
+    try {
+      const at = now();
+      await start("adhoc", at, localSlot(at, deps.timeZone).date);
+    } finally {
+      preparing = false;
+    }
+  }
+
   async function callNow(): Promise<void> {
-    const at = now();
-    await start("adhoc", at, localSlot(at, deps.timeZone).date);
+    const existing = existingCall();
+    if (existing) {
+      console.log(`call request ignored: ${existing}`);
+      await deps.send(ALREADY_EXISTS);
+      return;
+    }
+    await prepareAdhoc();
   }
 
   async function handleAction(action: string): Promise<ActionResult | undefined> {
     if (action !== "call:now") return undefined;
-    await callNow();
+    const existing = existingCall();
+    if (existing) {
+      console.log(`call:now tap ignored: ${existing}`);
+      return { toast: ALREADY_EXISTS };
+    }
+    console.log("call:now tap: preparing an adhoc call");
+    prepareAdhoc().catch((err) => console.error("adhoc call failed", err));
     return { toast: "Preparing your call…" };
   }
 

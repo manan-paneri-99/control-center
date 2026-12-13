@@ -79,6 +79,7 @@ export async function deliverDecisions(
       decisionButtons(item.id),
     );
     markDecisionSent(db, item.id, messageId);
+    console.log(`decision ${item.id} (${item.kind}) sent to Telegram as message ${messageId}`);
   }
 }
 

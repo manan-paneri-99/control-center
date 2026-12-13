@@ -112,6 +112,16 @@ export function unjoinedCalls(db: DatabaseSync, sentBefore: Date): Call[] {
     .map(toCall);
 }
 
+export function openCallSince(db: DatabaseSync, linkSentSince: Date): Call | undefined {
+  const row = db
+    .prepare(
+      `SELECT * FROM calls WHERE status IN ('link_sent', 'started') AND link_sent_at >= ?
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(linkSentSince.toISOString());
+  return row ? toCall(row) : undefined;
+}
+
 export function markCallMissed(db: DatabaseSync, id: number): void {
   db.prepare("UPDATE calls SET status = 'missed' WHERE id = ? AND status = 'link_sent'").run(id);
 }

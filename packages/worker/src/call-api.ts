@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
+import { DECISION_RULES } from "@jarvis/agents";
 import {
   getCall,
   markCallStarted,
@@ -22,7 +23,9 @@ export async function startCallApi(
       if (!call.briefing) return void res.writeHead(404).end();
       markCallStarted(db, call.id);
       res.writeHead(200, { "content-type": "application/json" });
-      return void res.end(JSON.stringify({ briefing: call.briefing, kind: call.kind }));
+      return void res.end(
+        JSON.stringify({ briefing: call.briefing, kind: call.kind, rules: DECISION_RULES }),
+      );
     }
     if (match[2] === "transcript" && req.method === "POST") {
       let body = "";

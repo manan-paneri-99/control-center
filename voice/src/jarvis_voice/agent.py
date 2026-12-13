@@ -22,7 +22,8 @@ TTS_VOICE = os.environ.get("JARVIS_TTS_VOICE")
 CALL_RULES = (
     "You cannot take actions: you cannot create, change or send anything, including calendar "
     "events. When the owner agrees to a plan, block or task, say you will send it to them for "
-    "approval. Never say it is done, set or booked."
+    "approval. Never say it is done, set or booked. When the call wraps up, recap every decision "
+    "made in it, as defined below; say no decisions were made only if there were none."
 )
 
 
@@ -63,7 +64,8 @@ async def entrypoint(ctx: JobContext) -> None:
     async with httpx.AsyncClient(base_url=CALL_API) as http:
         response = await http.get(f"/calls/{call_id}/briefing")
         response.raise_for_status()
-        briefing = response.json()["briefing"]
+        body = response.json()
+    print(f"call {call_id}: agent joined ({body['kind']})")
 
     session = AgentSession(
         stt=smallestai.STT(model="pulse", language="en"),
@@ -83,10 +85,12 @@ async def entrypoint(ctx: JobContext) -> None:
         median = statistics.median(e2e) if e2e else None
         print(f"call {call_id}: {len(payload['transcript'])} lines, median turn latency {median}s")
         async with httpx.AsyncClient(base_url=CALL_API) as http:
-            (await http.post(f"/calls/{call_id}/transcript", json=payload)).raise_for_status()
+            response = await http.post(f"/calls/{call_id}/transcript", json=payload)
+            print(f"call {call_id}: transcript saved, status {response.status_code}")
+            response.raise_for_status()
 
     ctx.add_shutdown_callback(report)
-    await session.start(agent=Agent(instructions=f"{briefing}\n\n{CALL_RULES}"), room=ctx.room)
+    await session.start(agent=Agent(instructions=f"{body['briefing']}\n\n{CALL_RULES}\n\n{body['rules']}"), room=ctx.room)
     await session.generate_reply(
         instructions="Greet the owner briefly and start the call.", allow_interruptions=False
     )

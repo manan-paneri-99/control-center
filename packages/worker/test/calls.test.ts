@@ -1,7 +1,8 @@
+import { DECISION_RULES } from "@jarvis/agents";
 import type { Button } from "@jarvis/core";
 import { getCall, openDb } from "@jarvis/store";
 import { TokenVerifier } from "livekit-server-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { startCallApi } from "../src/call-api";
 import { createCallLink, createCalls, localSlot } from "../src/calls";
 
@@ -93,12 +94,39 @@ describe("calls", () => {
     expect(getCall(db, 1)?.status).toBe("missed");
   });
 
-  it("'Call now' starts an adhoc call with a fresh briefing and link", async () => {
+  it("'Call now' answers at once, then sends an adhoc call with a fresh briefing and link", async () => {
     const { calls, sent, briefed } = setup(ist("14:00"));
     expect(await calls.handleAction("call:now")).toEqual({ toast: "Preparing your call…" });
     expect(await calls.handleAction("fb:1:up")).toBeUndefined();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(briefed).toEqual(["adhoc"]);
     expect(sent[0]?.text).toBe("📞 Call is ready. The link works for 30 minutes.");
+  });
+
+  it("'Call now' while a call is being prepared or its link is open says one already exists", async () => {
+    const { db, calls, sent, briefed, set } = setup(ist("14:00"));
+    expect(await calls.handleAction("call:now")).toEqual({ toast: "Preparing your call…" });
+    expect(await calls.handleAction("call:now")).toEqual({ toast: "A call link already exists." });
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+    set(ist("14:29"));
+    expect(await calls.handleAction("call:now")).toEqual({ toast: "A call link already exists." });
+    await calls.callNow();
+    expect(sent.map((s) => s.text)).toEqual([
+      "📞 Call is ready. The link works for 30 minutes.",
+      "A call link already exists.",
+    ]);
+    expect(briefed).toEqual(["adhoc"]);
+    expect(getCall(db, 2)).toBeUndefined();
+  });
+
+  it("'Call now' after the 30-minute link window starts a new call", async () => {
+    const { calls, sent, briefed, set } = setup(ist("14:00"));
+    await calls.callNow();
+    set(ist("14:31"));
+    expect(await calls.handleAction("call:now")).toEqual({ toast: "Preparing your call…" });
+    await vi.waitFor(() => expect(briefed).toEqual(["adhoc", "adhoc"]));
+    await vi.waitFor(() => expect(sent.at(-1)?.buttons?.[0]?.url).toContain("call-2"));
   });
 });
 
@@ -139,7 +167,11 @@ describe("call api", () => {
     const base = `http://127.0.0.1:${api.port}`;
     try {
       const res = await fetch(`${base}/calls/1/briefing`);
-      expect(await res.json()).toEqual({ briefing: "brief for morning", kind: "morning" });
+      expect(await res.json()).toEqual({
+        briefing: "brief for morning",
+        kind: "morning",
+        rules: DECISION_RULES,
+      });
       expect(getCall(db, 1)?.status).toBe("started");
 
       const post = await fetch(`${base}/calls/1/transcript`, {
